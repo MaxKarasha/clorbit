@@ -177,12 +177,11 @@ describe('scale', () => {
     const big = path.join(tmp, 'big');
     for (let i = 0; i < 150; i++) skill(path.join(big, 'skills'), `s${i}`, `Uses \`s${(i + 1) % 150}\` and /s${(i + 7) % 150}.\n`.repeat(20));
     const env = { claudeDir: big, projectDirs: [], userEnabledPlugins: {} };
-    const t0 = performance.now();
-    const res = scanSkills(env);
-    const cold = performance.now() - t0;
-    const t1 = performance.now();
-    scanSkills(env);
-    const warm = performance.now() - t1;
+    // CPU time of this process (wall time on a busy machine measures the machine).
+    const cpu = (f: () => void) => { const c0 = process.cpuUsage(); f(); const c = process.cpuUsage(c0); return (c.user + c.system) / 1000; };
+    let res: SkillDef[] = [];
+    const cold = cpu(() => { res = scanSkills(env); });
+    const warm = cpu(() => scanSkills(env));
     expect(res).toHaveLength(150);
     expect(res.find((s) => s.id === 'own:s0')!.refsOut.sort()).toEqual(['own:s1', 'own:s7']);
     expect(cold).toBeLessThan(process.env.CI ? 3000 : 1000);
