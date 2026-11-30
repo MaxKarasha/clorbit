@@ -2,6 +2,10 @@
 import type en from '../en/settings';
 
 export default {
+  'pm.title': 'Меню профілю',
+  'pm.open': 'Профіль — налаштування, мова й вигляд',
+  'pm.settings': 'Налаштування…',
+  'pm.legend': 'Як читати галактику',
   'set.open': 'Налаштування та сповіщення',
   'set.openDnd': 'Налаштування — увімкнено «Не турбувати»',
   'set.title': 'Налаштування',

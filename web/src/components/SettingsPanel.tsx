@@ -21,6 +21,7 @@ import {
 } from '../lib/settings';
 import { EVENT_COLOR, eventLabel } from '../notify/rules';
 import LimitsHowTo from './LimitsHowTo';
+import ProfileMenu, { type GalaxyMenuItems } from './ProfileMenu';
 import PlanBadge, { planLabel, planSince } from './PlanBadge';
 import { MOCK_PLAN } from '../mock/limits';
 import { playSound } from '../notify/sound';
@@ -38,23 +39,40 @@ function ProfileGlyph() {
   );
 }
 
-export function ProfileButton({ className = '' }: { className?: string }) {
+export function ProfileButton({ className = '', galaxy }: { className?: string; galaxy?: GalaxyMenuItems }) {
   const s = useSettings();
-  const open = useSettingsOpen();
+  const panelOpen = useSettingsOpen();
+  const [menu, setMenu] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
   const quiet = isSilenced(s);
+  const label = quiet ? t('set.openDnd') : t('pm.open');
+  const close = (refocus: boolean) => {
+    setMenu(false);
+    if (refocus) btn.current?.focus();
+  };
   return (
-    <button
-      type="button"
-      className={`prof ${quiet ? 'prof--quiet' : ''} ${className}`}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-label={quiet ? t('set.openDnd') : t('set.open')}
-      title={quiet ? t('set.openDnd') : t('set.open')}
-      onClick={(e) => openSettings(e.currentTarget)}
-    >
-      <ProfileGlyph />
-      {quiet && <span className="prof__dnd" aria-hidden />}
-    </button>
+    <span className="pm-wrap">
+      <button
+        ref={btn}
+        type="button"
+        className={`prof ${quiet ? 'prof--quiet' : ''} ${className}`}
+        aria-haspopup="menu"
+        aria-expanded={menu || panelOpen}
+        aria-label={label}
+        title={label}
+        onClick={() => setMenu((m) => !m)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setMenu(true);
+          }
+        }}
+      >
+        <ProfileGlyph />
+        {quiet && <span className="prof__dnd" aria-hidden />}
+      </button>
+      {menu && <ProfileMenu anchor={btn.current} galaxy={galaxy} onClose={close} />}
+    </span>
   );
 }
 

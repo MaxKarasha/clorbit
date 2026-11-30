@@ -1,7 +1,6 @@
 // Home page: the galaxy of sessions and agents + HUD (status bar, panels, event ticker).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentNode, AnalyticsOverview, ClorbitEvent, LiveSession, LiveSnapshot, WindowForecast } from '@shared/api';
-import LangSwitch from '../components/LangSwitch';
 import PlanBadge, { planLabel } from '../components/PlanBadge';
 import { dataFiveHour, fiveHourWindow } from '@shared/plan';
 import { ProfileButton } from '../components/SettingsPanel';
@@ -259,18 +258,16 @@ export default function GalaxyPage() {
           <a className="gx-btn" href={href('/analytics/overview')}>{t('gx.nav.analytics')}</a>
           <a className="gx-btn" href={href('/analytics/context')}>{t('gx.nav.context')}</a>
           <a className="gx-btn" href={href('/insights')}>{t('gx.nav.insights')}</a>
-          <button className={`gx-btn ${tour ? 'on' : ''}`} onClick={() => setTour(!tour)} title={t('gx.nav.tourTitle')}>{t('gx.nav.tour')}</button>
-          {shown && (shown.cowork || shown.sessions.some(isCowork)) && (
-            <button
-              className={`gx-btn ${showCowork ? 'on' : ''}`}
-              onClick={() => updateSettings({ interface: { showCowork: !showCowork } })}
-              title={t(showCowork ? 'gx.nav.coworkOnTitle' : 'gx.nav.coworkOffTitle')}
-              aria-pressed={showCowork}
-            >{t('gx.nav.cowork')}</button>
-          )}
-          <button className="gx-btn" onClick={() => setLegend(!legend)} title={t('gx.nav.legendTitle')}>?</button>
-          <LangSwitch className="gx-lang" btnClass="gx-btn" />
-          <ProfileButton className="prof--gx" />
+          <ProfileButton
+            className="prof--gx"
+            galaxy={{
+              tour: { on: tour, set: setTour },
+              cowork: shown && (shown.cowork || shown.sessions.some(isCowork))
+                ? { on: showCowork, set: (v) => updateSettings({ interface: { showCowork: v } }) }
+                : undefined,
+              legend: () => setLegend((l) => !l),
+            }}
+          />
         </nav>
       </header>
       {demo && <DemoStrip className="gx-demo" />}

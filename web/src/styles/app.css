@@ -202,16 +202,6 @@
   color: var(--text);
 }
 
-/* Language switch in the top nav: same look as .segmented, compact mono labels. */
-.lang-switch.segmented {
-  flex: none;
-}
-.lang-switch .segmented__btn {
-  padding: 6px 8px;
-  font: 500 11.5px var(--font-mono);
-  letter-spacing: 0.06em;
-}
-
 @media (max-width: 720px) {
   .topnav {
     margin: 8px 8px 0;

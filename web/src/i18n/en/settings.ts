@@ -1,5 +1,9 @@
 // English strings: the settings panel, notifications, toasts.
 export default {
+  'pm.title': 'Profile menu',
+  'pm.open': 'Profile — settings, language and view',
+  'pm.settings': 'Settings…',
+  'pm.legend': 'How to read the galaxy',
   'set.open': 'Settings and notifications',
   'set.openDnd': 'Settings — do not disturb is on',
   'set.title': 'Settings',

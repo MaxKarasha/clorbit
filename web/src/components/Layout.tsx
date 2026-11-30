@@ -3,7 +3,6 @@ import { t, tp, type MsgKey } from '../i18n';
 import { useData } from '../lib/api';
 import { fmtInt, fmtPct } from '../lib/format';
 import { href, presetLabel, RANGE_PRESETS, setQuery, useRange, useRoute } from '../lib/router';
-import LangSwitch from './LangSwitch';
 import { ProfileButton } from './SettingsPanel';
 import { DemoStrip, ServerOffline } from './ServerState';
 import Starfield from './Starfield';
@@ -107,7 +106,6 @@ export default function AnalyticsLayout({ children }: { children: ReactNode }) {
         </div>
         <div className="topnav__right">
           <RangePicker />
-          <LangSwitch className="segmented lang-switch" btnClass="segmented__btn" />
           <ProfileButton />
         </div>
         {demo && <DemoStrip />}

@@ -2,6 +2,12 @@
 
 All notable changes to Clorbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Profile menu.** The round profile button (galaxy, analytics, time machine) opens a small menu instead of the settings panel: **Settings…**, **Language** (EN | UK), and on the galaxy **Cowork** (when there are Cowork sessions), **Auto tour** and **How to read the galaxy**, plus the Clorbit version. The language switch and the galaxy's Tour, Cowork and `?` buttons left the top bars. Arrow keys move through the menu, Esc closes it and returns focus to the button.
+
 ## 0.8.0
 
 ### Added

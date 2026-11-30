@@ -272,8 +272,6 @@
 }
 
 /* Language switch inside the HUD nav */
-.gx-lang { display: flex; gap: 2px; padding: 2px; border-radius: 12px; background: rgba(12, 16, 30, 0.35); }
-.gx-lang .gx-btn { padding-inline: 9px; font-weight: 600; letter-spacing: 0.04em; }
 .gx-legend b.wait { color: #FFB15C; }
 /* The console drawer stops short of an open side panel. */
 :root[data-gx='panel'] .gx-console { right: 386px; }

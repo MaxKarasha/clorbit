@@ -2,7 +2,6 @@
 // instead of live data. The scene, the console and the panels show the session as it was at the playhead.
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionReplay } from '@shared/api';
-import LangSwitch from '../components/LangSwitch';
 import { ProfileButton } from '../components/SettingsPanel';
 import { DemoStrip } from '../components/ServerState';
 import { getLang, locale, t, useLang } from '../i18n';
@@ -202,7 +201,6 @@ export default function ReplayPage({ id }: { id: string }) {
           )}
           {r && <a className="gx-btn" href={href(`/session/${encodeURIComponent(r.sessionId)}`)}>{t('gx.replay.details')}</a>}
           <a className="gx-btn primary rp-exit" href={exitHref} title={t('gx.replay.exitTitle')}>{t('gx.replay.exit')}</a>
-          <LangSwitch className="gx-lang" btnClass="gx-btn" />
           <ProfileButton className="prof--gx" />
         </nav>
       </header>
