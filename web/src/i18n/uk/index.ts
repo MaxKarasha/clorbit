@@ -6,6 +6,7 @@ import galaxy from './galaxy';
 import mock from './mock';
 import pages from './pages';
 import settings from './settings';
+import skills from './skills';
 
-const uk: Record<keyof typeof en, string> = { ...core, ...galaxy, ...pages, ...mock, ...settings, ...changes };
+const uk: Record<keyof typeof en, string> = { ...core, ...galaxy, ...pages, ...mock, ...settings, ...changes, ...skills };
 export default uk;

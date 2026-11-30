@@ -21,6 +21,8 @@ import { SettingsStore } from './settings';
 import { sessionDetail } from './session-detail';
 import { sessionReplay } from './replay';
 import { sessionAgentChanges } from './changes';
+import { detectEditors, openSkillFile } from './editor';
+import { skillInventory } from './skills';
 import { skillDetail, skillFile, skillsReport } from './skills-api';
 import { Store } from './store';
 import { TerminalLocator } from './terminal';
@@ -66,6 +68,7 @@ function about(): AboutInfo {
     store: { enabled: !!st, fileSummaries: st?.rows.fileSummaries ?? 0, archived: st?.rows.archived ?? 0, hookEvents: st?.rows.hookEvents ?? 0, limits: st?.rows.limits ?? 0 },
     system: { available: systemNotifier.available, tool: systemNotifier.tool, platform: process.platform },
     plan: readPlan(),
+    editors: detectEditors(),
   };
 }
 
@@ -170,6 +173,20 @@ const server = http.createServer(async (req, res) => {
       const pid = live.pids.get(id);
       if (!pid?.alive) return json(res, 200, { ok: false, name: null, precision: 'none', error: 'not-live' });
       return json(res, 200, await terminals.focus(pid.pid, settings.get().terminal.app, termKey(pid)));
+    }
+    const so = req.method === 'POST' ? /^\/api\/skills\/([^/]{1,600})\/open$/.exec(p) : null;
+    if (so) {
+      // Opens a skill's file in the editor or reveals it. The path comes from the inventory, never from the request.
+      if (!localOrigin(req)) return json(res, 403, { error: err.forbidden });
+      if (!String(req.headers['content-type'] ?? '').includes('application/json')) return json(res, 415, { error: err.jsonOnly });
+      let id: string;
+      let body: any;
+      try { id = decodeURIComponent(so[1]); body = JSON.parse(await readBody(req, 8_000)); } catch { return json(res, 400, { error: err.badJson }); }
+      const def = skillInventory(store).find((s) => s.id === id);
+      if (!def) return json(res, 404, { error: err.skillNotFound });
+      const action = body?.action === 'reveal' ? 'reveal' : 'editor';
+      const rel = typeof body?.rel === 'string' ? body.rel : undefined;
+      return json(res, 200, await openSkillFile(def, { action, rel }, settings.get().editor.app));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: err.getOnly });
     if (p === '/api/health') return json(res, 200, { app: 'clorbit', version: VERSION, pid: process.pid, port: PORT, dataDir: DATA_DIR, uptimeMs: Date.now() - t0 });

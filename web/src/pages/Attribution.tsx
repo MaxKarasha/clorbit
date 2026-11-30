@@ -27,15 +27,18 @@ export function skillItem(s: UsageRow, i: number, color?: string): RankItem {
   };
 }
 
-export default function Attribution() {
+/** The Tokens view of the Skills page (and, without `embedded`, a page of its own). */
+export default function Attribution({ embedded = false }: { embedded?: boolean }) {
   const q = useRangeApi<AttributionReport>('/api/analytics/attribution');
   return (
     <>
-      <PageHeader
-        eyebrow={<Eyebrow section={t('nav.attribution')} range={q.range} />}
-        title={t('attr.title')}
-        lede={t('attr.lede')}
-      />
+      {!embedded && (
+        <PageHeader
+          eyebrow={<Eyebrow section={t('nav.attribution')} range={q.range} />}
+          title={t('attr.title')}
+          lede={t('attr.lede')}
+        />
+      )}
       <Recommendations page="skills" />
       <Guard state={q}>{(d) => <Body d={d} />}</Guard>
     </>

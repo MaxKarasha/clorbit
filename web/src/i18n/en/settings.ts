@@ -243,4 +243,13 @@ export default {
   'term.set.precision.app': 'app only',
   'term.set.sessions': '{n} session|{n} sessions',
   'term.set.demo': 'Not available in demo mode.',
+  'set.sec.editor': 'Editor',
+  'ed.set.app': 'Open skill files in',
+  'ed.set.app.d': '“Open in editor” on the Skills page. Auto uses the first installed of VS Code, Cursor, Zed and Sublime Text, otherwise the system’s default app for text files.',
+  'ed.set.auto': 'Auto (recommended)',
+  'ed.set.system': 'System default for text',
+  'ed.set.now': 'Installed',
+  'ed.set.now.d': 'Editors found in /Applications. “Reveal” always opens Finder.',
+  'ed.set.none': 'none of the known editors',
+  'ed.set.notInstalled': '{name} (not found)',
 } satisfies Record<string, string>;

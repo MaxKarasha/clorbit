@@ -1,5 +1,5 @@
 // Settings validation and the "should this be silent now" math, shared by the server and the web app.
-import { DEFAULT_SETTINGS, NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, type LayoutPin, type NotifyRule, type Settings, type SoundTheme, type TerminalApp, type TerminalChoice } from './api';
+import { DEFAULT_SETTINGS, EDITOR_APPS, NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, type EditorApp, type EditorChoice, type LayoutPin, type NotifyRule, type Settings, type SoundTheme, type TerminalApp, type TerminalChoice } from './api';
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
@@ -71,6 +71,10 @@ export function normalizePins(v: unknown): Record<string, LayoutPin> | null {
   return Object.fromEntries(ok.slice(-MAX_PINS));
 }
 
+export function isEditorChoice(v: unknown): v is EditorChoice {
+  return v === 'auto' || v === 'system' || EDITOR_APPS.includes(v as EditorApp);
+}
+
 export function isTerminalChoice(v: unknown): v is TerminalChoice {
   return v === 'auto' || v === 'off' || TERMINAL_APPS.includes(v as TerminalApp);
 }
@@ -88,6 +92,7 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
   // A base saved by an older build has no recommendations block yet.
   if (!isObj(out.recommendations)) out.recommendations = cloneSettings(DEFAULT_SETTINGS).recommendations;
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
+  if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
   if (typeof out.interface.showCowork !== 'boolean') out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
   if (!isObj(out.sessionNames)) out.sessionNames = {};
   if (!isObj(patch)) return out;
@@ -153,6 +158,8 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
   if (names) out.sessionNames = names;
   const tm = patch.terminal;
   if (isObj(tm) && isTerminalChoice(tm.app)) out.terminal.app = tm.app;
+  const ed = patch.editor;
+  if (isObj(ed) && isEditorChoice(ed.app)) out.editor.app = ed.app;
   return out;
 }
 

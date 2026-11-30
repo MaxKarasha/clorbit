@@ -1008,7 +1008,7 @@ var init_analytics = __esm({
 });
 
 // shared/api.ts
-var TERMINAL_APPS, TERMINAL_NAMES, INSIGHT_PAGES, NOTIFY_EVENTS, SOUND_THEMES, rule, DEFAULT_SETTINGS;
+var TERMINAL_APPS, TERMINAL_NAMES, EDITOR_APPS, EDITOR_NAMES, INSIGHT_PAGES, NOTIFY_EVENTS, SOUND_THEMES, rule, DEFAULT_SETTINGS;
 var init_api = __esm({
   "shared/api.ts"() {
     "use strict";
@@ -1024,6 +1024,18 @@ var init_api = __esm({
       vscode: "VS Code",
       cursor: "Cursor",
       windsurf: "Windsurf"
+    };
+    EDITOR_APPS = ["vscode", "cursor", "windsurf", "zed", "sublime", "rider", "webstorm", "idea", "xcode"];
+    EDITOR_NAMES = {
+      vscode: "VS Code",
+      cursor: "Cursor",
+      windsurf: "Windsurf",
+      zed: "Zed",
+      sublime: "Sublime Text",
+      rider: "Rider",
+      webstorm: "WebStorm",
+      idea: "IntelliJ IDEA",
+      xcode: "Xcode"
     };
     INSIGHT_PAGES = ["skills", "mcp", "startup", "tools", "subagents", "sessions", "overview", "limits", "session"];
     NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast"];
@@ -1046,6 +1058,7 @@ var init_api = __esm({
       layout: { gravity: true, pins: {} },
       recommendations: { unusedDays: 30, dismissed: [] },
       terminal: { app: "auto" },
+      editor: { app: "auto" },
       sessionNames: {}
     };
   }
@@ -1084,6 +1097,9 @@ function normalizePins(v) {
   }
   return Object.fromEntries(ok.slice(-MAX_PINS));
 }
+function isEditorChoice(v) {
+  return v === "auto" || v === "system" || EDITOR_APPS.includes(v);
+}
 function isTerminalChoice(v) {
   return v === "auto" || v === "off" || TERMINAL_APPS.includes(v);
 }
@@ -1094,6 +1110,7 @@ function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
   const out = cloneSettings(base);
   if (!isObj(out.recommendations)) out.recommendations = cloneSettings(DEFAULT_SETTINGS).recommendations;
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
+  if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
   if (typeof out.interface.showCowork !== "boolean") out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
   if (!isObj(out.sessionNames)) out.sessionNames = {};
   if (!isObj(patch)) return out;
@@ -1156,6 +1173,8 @@ function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
   if (names3) out.sessionNames = names3;
   const tm = patch.terminal;
   if (isObj(tm) && isTerminalChoice(tm.app)) out.terminal.app = tm.app;
+  const ed = patch.editor;
+  if (isObj(ed) && isEditorChoice(ed.app)) out.editor.app = ed.app;
   return out;
 }
 function parseHHMM(s) {
@@ -2018,14 +2037,14 @@ function en() {
         unnamed: "unnamed",
         titleOne: (name, per) => `The ${name} hook adds ~${N(per)} tokens to every session`,
         titleMany: (n, per) => `${n} hooks add ~${N(per)} tokens to every session`,
-        detail: "These hooks come from your settings files, not from a plugin that Clorbit recognized, and the text they print is added to the context at the start of every session (and subagent). Plugin hooks are covered on the Skills & plugins tab.",
+        detail: "These hooks come from your settings files, not from a plugin that Clorbit recognized, and the text they print is added to the context at the start of every session (and subagent). Plugin hooks are covered on the Skills tab.",
         evidence: (name, per, sessions2) => `${name}: \u2248 ${N(per)} tokens per session, in ${sessions2} ${plural(sessions2, "en", ["session", "sessions"])} in the last 30 days`,
         action: (name) => `Review the ${name} hook that adds context at startup`,
         why: (per, settingsFile) => `it adds \u2248 ${N(per)} tokens to every session. Find it in ${settingsFile} or in a project's .claude/settings.json / settings.local.json, and suggest how to shorten its output or print it only when needed. If it belongs to a plugin, tell me which`,
         summary: (n) => `${n} ${plural(n, "en", ["hook adds", "hooks add"])} text to the context at the start of every session.`
       },
       skillListing: {
-        actionable: (per) => `Acting on the Skills & plugins recommendations would save \u2248 ${N(per)} tokens of startup context per session`
+        actionable: (per) => `Acting on the Skills recommendations would save \u2248 ${N(per)} tokens of startup context per session`
       },
       startupTotal: {
         subagents: (n, per, total) => `Subagents start with their own startup context: ${N(n)} in this period \xD7 \u2248 ${N(per)} \u2248 ${N(total)} tokens`,
@@ -2203,7 +2222,7 @@ function en() {
       },
       // ---------- Subscription limits (recommend-limits.ts) ----------
       limits: {
-        page: { skills: "Skills & plugins", mcp: "MCP", startup: "Startup context", tools: "Tools", subagents: "Subagents", sessions: "Sessions", overview: "Overview", limits: "Limits", session: "Session" },
+        page: { skills: "Skills", mcp: "MCP", startup: "Startup context", tools: "Tools", subagents: "Subagents", sessions: "Sessions", overview: "Overview", limits: "Limits", session: "Session" },
         connect: {
           title: "Subscription limits are not connected",
           detail: "Clorbit reads your 5-hour and weekly limits from Claude Code's status line. Once connected, this panel shows how fast you use them, whether a window runs out before it resets, and what eats it.",
@@ -2452,14 +2471,14 @@ function uk() {
         unnamed: "\u0431\u0435\u0437 \u043D\u0430\u0437\u0432\u0438",
         titleOne: (name, per) => `\u0425\u0443\u043A ${name} \u0434\u043E\u0434\u0430\u0454 ~${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0443 \u043A\u043E\u0436\u043D\u0443 \u0441\u0435\u0441\u0456\u044E`,
         titleMany: (n, per) => `${n} ${plural(n, "uk", ["\u0445\u0443\u043A \u0434\u043E\u0434\u0430\u0454", "\u0445\u0443\u043A\u0438 \u0434\u043E\u0434\u0430\u044E\u0442\u044C", "\u0445\u0443\u043A\u0456\u0432 \u0434\u043E\u0434\u0430\u044E\u0442\u044C"])} ~${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0443 \u043A\u043E\u0436\u043D\u0443 \u0441\u0435\u0441\u0456\u044E`,
-        detail: "\u0426\u0456 \u0445\u0443\u043A\u0438 \u043F\u043E\u0445\u043E\u0434\u044F\u0442\u044C \u0437 \u0442\u0432\u043E\u0457\u0445 \u0444\u0430\u0439\u043B\u0456\u0432 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C, \u0430 \u043D\u0435 \u0437 \u043F\u043B\u0430\u0433\u0456\u043D\u0430, \u044F\u043A\u0438\u0439 Clorbit \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432, \u0456 \u0442\u0435\u043A\u0441\u0442, \u044F\u043A\u0438\u0439 \u0432\u043E\u043D\u0438 \u0434\u0440\u0443\u043A\u0443\u044E\u0442\u044C, \u0434\u043E\u0434\u0430\u0454\u0442\u044C\u0441\u044F \u0432 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456 \u043A\u043E\u0436\u043D\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 (\u0456 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430). \u0425\u0443\u043A\u0438 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432 \u2014 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u0446\u0456 \xAB\u0421\u043A\u0456\u043B\u0438 \u0439 \u043F\u043B\u0430\u0433\u0456\u043D\u0438\xBB.",
+        detail: "\u0426\u0456 \u0445\u0443\u043A\u0438 \u043F\u043E\u0445\u043E\u0434\u044F\u0442\u044C \u0437 \u0442\u0432\u043E\u0457\u0445 \u0444\u0430\u0439\u043B\u0456\u0432 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C, \u0430 \u043D\u0435 \u0437 \u043F\u043B\u0430\u0433\u0456\u043D\u0430, \u044F\u043A\u0438\u0439 Clorbit \u0440\u043E\u0437\u043F\u0456\u0437\u043D\u0430\u0432, \u0456 \u0442\u0435\u043A\u0441\u0442, \u044F\u043A\u0438\u0439 \u0432\u043E\u043D\u0438 \u0434\u0440\u0443\u043A\u0443\u044E\u0442\u044C, \u0434\u043E\u0434\u0430\u0454\u0442\u044C\u0441\u044F \u0432 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456 \u043A\u043E\u0436\u043D\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 (\u0456 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430). \u0425\u0443\u043A\u0438 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432 \u2014 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u0446\u0456 \xAB\u0421\u043A\u0456\u043B\u0438\xBB.",
         evidence: (name, per, sessions2) => `${name}: \u2248 ${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u043D\u0430 \u0441\u0435\u0441\u0456\u044E, \u0443 ${sessions2} ${plural(sessions2, "uk", ["\u0441\u0435\u0441\u0456\u0457", "\u0441\u0435\u0441\u0456\u044F\u0445", "\u0441\u0435\u0441\u0456\u044F\u0445"])} \u0437\u0430 \u043E\u0441\u0442\u0430\u043D\u043D\u0456 30 \u0434\u043D\u0456\u0432`,
         action: (name) => `\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u043D\u0443\u0442\u0438 \u0445\u0443\u043A ${name}, \u0449\u043E \u0434\u043E\u0434\u0430\u0454 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456`,
         why: (per, settingsFile) => `\u0432\u0456\u043D \u0434\u043E\u0434\u0430\u0454 \u2248 ${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0443 \u043A\u043E\u0436\u043D\u0443 \u0441\u0435\u0441\u0456\u044E. \u0417\u043D\u0430\u0439\u0434\u0438 \u0439\u043E\u0433\u043E \u0432 ${settingsFile} \u0430\u0431\u043E \u0432 .claude/settings.json / settings.local.json \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0439 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439, \u044F\u043A \u0441\u043A\u043E\u0440\u043E\u0442\u0438\u0442\u0438 \u0439\u043E\u0433\u043E \u0432\u0438\u0432\u0456\u0434 \u0430\u0431\u043E \u0434\u0440\u0443\u043A\u0443\u0432\u0430\u0442\u0438 \u0439\u043E\u0433\u043E \u043B\u0438\u0448\u0435 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438. \u042F\u043A\u0449\u043E \u0432\u0456\u043D \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u043F\u043B\u0430\u0433\u0456\u043D\u0443 \u2014 \u0441\u043A\u0430\u0436\u0438 \u044F\u043A\u043E\u043C\u0443`,
         summary: (n) => `${n} ${plural(n, "uk", ["\u0445\u0443\u043A \u0434\u043E\u0434\u0430\u0454", "\u0445\u0443\u043A\u0438 \u0434\u043E\u0434\u0430\u044E\u0442\u044C", "\u0445\u0443\u043A\u0456\u0432 \u0434\u043E\u0434\u0430\u044E\u0442\u044C"])} \u0442\u0435\u043A\u0441\u0442 \u0443 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456 \u043A\u043E\u0436\u043D\u043E\u0457 \u0441\u0435\u0441\u0456\u0457.`
       },
       skillListing: {
-        actionable: (per) => `\u0420\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0430\u0446\u0456\u0457 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u0446\u0456 \xAB\u0421\u043A\u0456\u043B\u0438 \u0439 \u043F\u043B\u0430\u0433\u0456\u043D\u0438\xBB \u0437\u0430\u043E\u0449\u0430\u0434\u0438\u043B\u0438 \u0431 \u2248 ${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0441\u0442\u0430\u0440\u0442\u043E\u0432\u043E\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u043D\u0430 \u0441\u0435\u0441\u0456\u044E`
+        actionable: (per) => `\u0420\u0435\u043A\u043E\u043C\u0435\u043D\u0434\u0430\u0446\u0456\u0457 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u0446\u0456 \xAB\u0421\u043A\u0456\u043B\u0438\xBB \u0437\u0430\u043E\u0449\u0430\u0434\u0438\u043B\u0438 \u0431 \u2248 ${N(per)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0441\u0442\u0430\u0440\u0442\u043E\u0432\u043E\u0433\u043E \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u043D\u0430 \u0441\u0435\u0441\u0456\u044E`
       },
       startupTotal: {
         subagents: (n, per, total) => `\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438 \u0441\u0442\u0430\u0440\u0442\u0443\u044E\u0442\u044C \u0437\u0456 \u0441\u0432\u043E\u0457\u043C \u0441\u0442\u0430\u0440\u0442\u043E\u0432\u0438\u043C \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u043E\u043C: ${N(n)} \u0437\u0430 \u043F\u0435\u0440\u0456\u043E\u0434 \xD7 \u2248 ${N(per)} \u2248 ${N(total)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432`,
@@ -2635,7 +2654,7 @@ function uk() {
         }
       },
       limits: {
-        page: { skills: "\u0421\u043A\u0456\u043B\u0438 \u0439 \u043F\u043B\u0430\u0433\u0456\u043D\u0438", mcp: "MCP", startup: "\u0421\u0442\u0430\u0440\u0442\u043E\u0432\u0438\u0439 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442", tools: "\u0406\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438", subagents: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438", sessions: "\u0421\u0435\u0441\u0456\u0457", overview: "\u041E\u0433\u043B\u044F\u0434", limits: "\u041B\u0456\u043C\u0456\u0442\u0438", session: "\u0421\u0435\u0441\u0456\u044F" },
+        page: { skills: "\u0421\u043A\u0456\u043B\u0438", mcp: "MCP", startup: "\u0421\u0442\u0430\u0440\u0442\u043E\u0432\u0438\u0439 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442", tools: "\u0406\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438", subagents: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438", sessions: "\u0421\u0435\u0441\u0456\u0457", overview: "\u041E\u0433\u043B\u044F\u0434", limits: "\u041B\u0456\u043C\u0456\u0442\u0438", session: "\u0421\u0435\u0441\u0456\u044F" },
         connect: {
           title: "\u041B\u0456\u043C\u0456\u0442\u0438 \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0438 \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0456",
           detail: "Clorbit \u0447\u0438\u0442\u0430\u0454 \u0442\u0432\u043E\u0457 5-\u0433\u043E\u0434\u0438\u043D\u043D\u0438\u0439 \u0456 \u0442\u0438\u0436\u043D\u0435\u0432\u0438\u0439 \u043B\u0456\u043C\u0456\u0442\u0438 \u0437\u0456 \u0441\u0442\u0430\u0442\u0443\u0441-\u0440\u044F\u0434\u043A\u0430 Claude Code. \u041F\u0456\u0441\u043B\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u0446\u044F \u043F\u0430\u043D\u0435\u043B\u044C \u043F\u043E\u043A\u0430\u0436\u0435, \u044F\u043A \u0448\u0432\u0438\u0434\u043A\u043E \u0442\u0438 \u0457\u0445 \u0432\u0438\u0442\u0440\u0430\u0447\u0430\u0454\u0448, \u0447\u0438 \u0437\u0430\u043A\u0456\u043D\u0447\u0438\u0442\u044C\u0441\u044F \u0432\u0456\u043A\u043D\u043E \u0434\u043E \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F \u0456 \u0449\u043E \u0439\u043E\u0433\u043E \u0437'\u0457\u0434\u0430\u0454.",
@@ -9869,10 +9888,81 @@ var init_skills_api = __esm({
   }
 });
 
-// server/terminal.ts
-import { execFile as execFile2, execFileSync } from "node:child_process";
+// server/editor.ts
+import { execFile as execFile2 } from "node:child_process";
 import fs15 from "node:fs";
 import path16 from "node:path";
+function detectEditors(now = Date.now()) {
+  if (process.platform !== "darwin") return [];
+  if (detected && now - detected.at < 6e4) return detected.v;
+  const bundles = /* @__PURE__ */ new Set();
+  for (const dir of ["/Applications", path16.join(process.env.HOME ?? "", "Applications")]) {
+    let names3 = [];
+    try {
+      names3 = fs15.readdirSync(dir).filter((n) => n.endsWith(".app"));
+    } catch {
+      continue;
+    }
+    for (const n of names3) {
+      try {
+        const plist = fs15.readFileSync(path16.join(dir, n, "Contents", "Info.plist"), "utf8");
+        const m = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(plist);
+        if (m) bundles.add(m[1]);
+      } catch {
+      }
+    }
+  }
+  const v = Object.keys(EDITORS).filter((a) => bundles.has(EDITORS[a].bundle));
+  detected = { at: now, v };
+  return v;
+}
+function openCommand(choice, action, file, platform, installed) {
+  if (platform === "darwin") {
+    if (action === "reveal") return ["open", ["-R", file]];
+    const app = choice === "auto" ? AUTO_ORDER.find((a) => installed.includes(a)) : choice === "system" ? void 0 : choice;
+    return app ? ["open", ["-b", EDITORS[app].bundle, file]] : ["open", ["-t", file]];
+  }
+  if (platform === "linux") return ["xdg-open", [action === "reveal" ? path16.dirname(file) : file]];
+  return null;
+}
+function openSkillFile(def2, req, choice) {
+  const file = resolveSkillPath(def2, req.rel ?? "SKILL.md");
+  if (!file) return Promise.resolve({ ok: false, error: "not-found" });
+  const installed = detectEditors();
+  const cmd = openCommand(choice, req.action === "reveal" ? "reveal" : "editor", file, process.platform, installed);
+  if (!cmd) return Promise.resolve({ ok: false, error: "unsupported" });
+  const bundle = cmd[1][0] === "-b" ? cmd[1][1] : null;
+  const app = bundle ? Object.values(EDITORS).find((e) => e.bundle === bundle)?.name ?? void 0 : void 0;
+  return new Promise((resolve) => {
+    execFile2(cmd[0], cmd[1], { timeout: 5e3, windowsHide: true }, (err) => resolve(err ? { ok: false, error: "failed" } : app ? { ok: true, app } : { ok: true }));
+  });
+}
+var EDITORS, AUTO_ORDER, detected;
+var init_editor = __esm({
+  "server/editor.ts"() {
+    "use strict";
+    init_api();
+    init_skills_api();
+    EDITORS = {
+      vscode: { name: EDITOR_NAMES.vscode, bundle: "com.microsoft.VSCode" },
+      cursor: { name: EDITOR_NAMES.cursor, bundle: "com.todesktop.230313mzl4w4u92" },
+      windsurf: { name: EDITOR_NAMES.windsurf, bundle: "com.exafunction.windsurf" },
+      zed: { name: EDITOR_NAMES.zed, bundle: "dev.zed.Zed" },
+      sublime: { name: EDITOR_NAMES.sublime, bundle: "com.sublimetext.4" },
+      rider: { name: EDITOR_NAMES.rider, bundle: "com.jetbrains.rider" },
+      webstorm: { name: EDITOR_NAMES.webstorm, bundle: "com.jetbrains.WebStorm" },
+      idea: { name: EDITOR_NAMES.idea, bundle: "com.jetbrains.intellij" },
+      xcode: { name: EDITOR_NAMES.xcode, bundle: "com.apple.dt.Xcode" }
+    };
+    AUTO_ORDER = ["vscode", "cursor", "zed", "sublime"];
+    detected = null;
+  }
+});
+
+// server/terminal.ts
+import { execFile as execFile3, execFileSync } from "node:child_process";
+import fs16 from "node:fs";
+import path17 from "node:path";
 function parsePsEnv(out) {
   const env2 = {};
   for (const tok of out.split(/\s+/)) {
@@ -10036,10 +10126,10 @@ function sh(file, args) {
   }
 }
 function findBin(name, extra = []) {
-  const dirs = [...(process.env.PATH ?? "").split(path16.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path16.join(d, name))]) {
+  const dirs = [...(process.env.PATH ?? "").split(path17.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path17.join(d, name))]) {
     try {
-      fs15.accessSync(f, fs15.constants.X_OK);
+      fs16.accessSync(f, fs16.constants.X_OK);
       return f;
     } catch {
     }
@@ -10051,7 +10141,7 @@ function systemReader(platform = process.platform) {
     env(pid) {
       if (platform === "linux") {
         try {
-          return parseProcEnviron(fs15.readFileSync(`/proc/${pid}/environ`, "utf8"));
+          return parseProcEnviron(fs16.readFileSync(`/proc/${pid}/environ`, "utf8"));
         } catch {
           return {};
         }
@@ -10129,10 +10219,10 @@ var init_terminal = __esm({
       kittyTo: /^(unix:[@/][^\0\s]{1,300}|tcp:(localhost|127\.0\.0\.1):\d{1,5})$/,
       path: /^\/[^\0\n\r]{1,1000}$/
     };
-    appName = (p) => p ? path16.basename(p).replace(/\.app$/, "") : null;
+    appName = (p) => p ? path17.basename(p).replace(/\.app$/, "") : null;
     q = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     defaultRunner2 = (c) => new Promise((resolve) => {
-      execFile2(c.file, c.args, { timeout: 5e3, windowsHide: true, env: c.env ? { ...process.env, ...c.env } : process.env }, (err, stdout, stderr) => {
+      execFile3(c.file, c.args, { timeout: 5e3, windowsHide: true, env: c.env ? { ...process.env, ...c.env } : process.env }, (err, stdout, stderr) => {
         resolve({ ok: !err, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") + (err ? ` ${err.message}` : "") });
       });
     });
@@ -10221,9 +10311,9 @@ var init_terminal = __esm({
 
 // server/index.ts
 var index_exports = {};
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import http from "node:http";
-import path17 from "node:path";
+import path18 from "node:path";
 function about() {
   const st = db ? (hookLog.flush(), db.stats()) : null;
   const lim = readLimits();
@@ -10235,7 +10325,8 @@ function about() {
     limits: { capture: lim.capture, updatedAt: lim.limits?.updatedAt ?? null },
     store: { enabled: !!st, fileSummaries: st?.rows.fileSummaries ?? 0, archived: st?.rows.archived ?? 0, hookEvents: st?.rows.hookEvents ?? 0, limits: st?.rows.limits ?? 0 },
     system: { available: systemNotifier.available, tool: systemNotifier.tool, platform: process.platform },
-    plan: readPlan()
+    plan: readPlan(),
+    editors: detectEditors()
   };
 }
 function localOrigin(req) {
@@ -10265,16 +10356,16 @@ function json(res, code, body) {
   res.end(s);
 }
 function serveStatic(res, urlPath) {
-  const safe = path17.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  let file = path17.join(DIST_DIR, safe);
-  if (!file.startsWith(DIST_DIR) || !fs16.existsSync(file) || fs16.statSync(file).isDirectory()) file = path17.join(DIST_DIR, "index.html");
-  if (!fs16.existsSync(file)) {
+  const safe = path18.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+  let file = path18.join(DIST_DIR, safe);
+  if (!file.startsWith(DIST_DIR) || !fs17.existsSync(file) || fs17.statSync(file).isDirectory()) file = path18.join(DIST_DIR, "index.html");
+  if (!fs17.existsSync(file)) {
     res.writeHead(404);
     res.end("dist is not built: run pnpm build");
     return;
   }
-  res.writeHead(200, { "content-type": MIME[path17.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
-  fs16.createReadStream(file).pipe(res);
+  res.writeHead(200, { "content-type": MIME[path18.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
+  fs17.createReadStream(file).pipe(res);
 }
 function readBody(req, limit = 2e6) {
   return new Promise((resolve, reject) => {
@@ -10314,6 +10405,8 @@ var init_index = __esm({
     init_session_detail();
     init_replay2();
     init_changes();
+    init_editor();
+    init_skills();
     init_skills_api();
     init_store();
     init_terminal();
@@ -10415,6 +10508,24 @@ var init_index = __esm({
           if (!pid?.alive) return json(res, 200, { ok: false, name: null, precision: "none", error: "not-live" });
           return json(res, 200, await terminals.focus(pid.pid, settings.get().terminal.app, termKey(pid)));
         }
+        const so = req.method === "POST" ? /^\/api\/skills\/([^/]{1,600})\/open$/.exec(p) : null;
+        if (so) {
+          if (!localOrigin(req)) return json(res, 403, { error: err.forbidden });
+          if (!String(req.headers["content-type"] ?? "").includes("application/json")) return json(res, 415, { error: err.jsonOnly });
+          let id;
+          let body;
+          try {
+            id = decodeURIComponent(so[1]);
+            body = JSON.parse(await readBody(req, 8e3));
+          } catch {
+            return json(res, 400, { error: err.badJson });
+          }
+          const def2 = skillInventory(store).find((s) => s.id === id);
+          if (!def2) return json(res, 404, { error: err.skillNotFound });
+          const action = body?.action === "reveal" ? "reveal" : "editor";
+          const rel = typeof body?.rel === "string" ? body.rel : void 0;
+          return json(res, 200, await openSkillFile(def2, { action, rel }, settings.get().editor.app));
+        }
         if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: err.getOnly });
         if (p === "/api/health") return json(res, 200, { app: "clorbit", version: VERSION, pid: process.pid, port: PORT, dataDir: DATA_DIR, uptimeMs: Date.now() - t0 });
         if (p === "/api/live") return json(res, 200, live.snapshot(lang));
@@ -10508,7 +10619,7 @@ var init_index = __esm({
     PID_FILE = env("PID_FILE");
     ownsPidFile = () => {
       try {
-        return PID_FILE && JSON.parse(fs16.readFileSync(PID_FILE, "utf8")).pid === process.pid;
+        return PID_FILE && JSON.parse(fs17.readFileSync(PID_FILE, "utf8")).pid === process.pid;
       } catch {
         return false;
       }
@@ -10521,14 +10632,14 @@ var init_index = __esm({
     server.listen(PORT, HOST, () => {
       if (PID_FILE) {
         try {
-          fs16.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+          fs17.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
         } catch (e) {
           console.error(`[clorbit] could not write ${PID_FILE}:`, e.message);
         }
       }
       const lock = env("START_LOCK");
       if (lock) try {
-        fs16.rmSync(lock, { force: true });
+        fs17.rmSync(lock, { force: true });
       } catch {
       }
       console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
@@ -10551,7 +10662,7 @@ var init_index = __esm({
       }
       for (const c of clients.keys()) c.end();
       if (ownsPidFile()) try {
-        fs16.unlinkSync(PID_FILE);
+        fs17.unlinkSync(PID_FILE);
       } catch {
       }
       server.close();

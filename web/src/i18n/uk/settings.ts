@@ -233,4 +233,13 @@ export default {
   'term.set.precision.app': 'лише застосунок',
   'term.set.sessions': '{n} сесія|{n} сесії|{n} сесій',
   'term.set.demo': 'Недоступно в демо-режимі.',
+  'set.sec.editor': 'Редактор',
+  'ed.set.app': 'Відкривати файли скілів у',
+  'ed.set.app.d': '«Відкрити в редакторі» на сторінці «Скіли». «Автоматично» бере перший встановлений із VS Code, Cursor, Zed і Sublime Text, інакше — системний застосунок для текстових файлів.',
+  'ed.set.auto': 'Автоматично (рекомендовано)',
+  'ed.set.system': 'Системний для тексту',
+  'ed.set.now': 'Встановлено',
+  'ed.set.now.d': 'Редактори, знайдені в /Applications. «Показати у Finder» завжди відкриває Finder.',
+  'ed.set.none': 'жодного з відомих редакторів',
+  'ed.set.notInstalled': '{name} (не знайдено)',
 } satisfies Record<keyof typeof en, string>;

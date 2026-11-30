@@ -82,6 +82,19 @@ export function setQuery(patch: Record<string, string | null | undefined>): void
   window.location.hash = `${r.path}${qs ? `?${qs}` : ''}`;
 }
 
+/** Like setQuery, without a new history entry (typing in a search box). */
+export function replaceQuery(patch: Record<string, string | null | undefined>): void {
+  const r = getSnapshot();
+  const q = new URLSearchParams(r.query);
+  for (const [k, v] of Object.entries(patch)) {
+    if (v == null || v === '') q.delete(k);
+    else q.set(k, v);
+  }
+  const qs = q.toString();
+  window.history.replaceState(window.history.state, '', `#${r.path}${qs ? `?${qs}` : ''}`);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 // ---------- Range ----------
 
 export type RangePreset = '24h' | '7d' | '14d' | '30d' | '90d';

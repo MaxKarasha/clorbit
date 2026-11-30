@@ -1,8 +1,8 @@
 // Profile button and the settings slide-over: notifications matrix, sounds, do not disturb, recommendations,
 // interface and a read-only connection summary. One instance at the app root.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, TERMINAL_NAMES, type NotifyChannel, type NotifyEventType, type NotifyRule, type Plan, type SoundTheme, type TerminalChoice } from '@shared/api';
-import { isSilenced, isTerminalChoice, RECOMMEND_DAYS } from '@shared/settings';
+import { EDITOR_APPS, EDITOR_NAMES, NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, TERMINAL_NAMES, type NotifyChannel, type NotifyEventType, type NotifyRule, type Plan, type EditorChoice, type SoundTheme, type TerminalChoice } from '@shared/api';
+import { isEditorChoice, isSilenced, isTerminalChoice, RECOMMEND_DAYS } from '@shared/settings';
 import { LANGS, locale, setLang, t, tp, useLang, type MsgKey } from '../i18n';
 import { useData } from '../lib/api';
 import { fmtAgo, fmtInt } from '../lib/format';
@@ -527,6 +527,38 @@ function Terminal({ demo }: { demo: boolean }) {
   );
 }
 
+/** "Open in editor" for skill files: which app, and which known editors are installed. */
+function Editor({ demo }: { demo: boolean }) {
+  const choice = useSettings().editor.app;
+  const about = useAbout();
+  const found = about?.editors ?? [];
+  return (
+    <Section id="editor" title={t('set.sec.editor')}>
+      <Row title={t('ed.set.app')} desc={t('ed.set.app.d')} id="ed-app">
+        <select
+          className="set-select"
+          value={choice}
+          aria-labelledby="ed-app"
+          onChange={(e) => isEditorChoice(e.target.value) && updateSettings({ editor: { app: e.target.value as EditorChoice } })}
+        >
+          <option value="auto">{t('ed.set.auto')}</option>
+          {EDITOR_APPS.map((a) => (
+            <option key={a} value={a}>
+              {demo || !about || found.includes(a) ? EDITOR_NAMES[a] : t('ed.set.notInstalled', { name: EDITOR_NAMES[a] })}
+            </option>
+          ))}
+          <option value="system">{t('ed.set.system')}</option>
+        </select>
+      </Row>
+      <Row title={t('ed.set.now')} desc={t('ed.set.now.d')}>
+        <span className="set-row__desc">
+          {demo ? t('term.set.demo') : found.length ? found.map((a) => EDITOR_NAMES[a]).join(', ') : t('ed.set.none')}
+        </span>
+      </Row>
+    </Section>
+  );
+}
+
 /** "Consider unused after N days" and the hidden recommendations. */
 function Recommendations() {
   const r = useSettings().recommendations;
@@ -729,6 +761,7 @@ function Panel() {
           <Dnd />
           <Interface />
           <Terminal demo={demo} />
+          <Editor demo={demo} />
           <Recommendations />
           <Connection demo={demo} offline={offline} focus={section === 'connection'} />
         </div>

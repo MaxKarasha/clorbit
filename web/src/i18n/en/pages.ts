@@ -8,7 +8,7 @@ export default {
 
   // Top navigation
   'nav.overview': 'Overview',
-  'nav.attribution': 'Skills & plugins',
+  'nav.attribution': 'Skills',
   'nav.mcp': 'MCP',
   'nav.tools': 'Tools',
   'nav.subagents': 'Subagents',

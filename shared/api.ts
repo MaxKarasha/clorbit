@@ -111,6 +111,21 @@ export interface TerminalFocusResult {
   warning?: 'permission' | 'tab-not-found';
 }
 
+// ---------- Editors ("Open in editor" for skill files) ----------
+
+export type EditorApp = 'vscode' | 'cursor' | 'windsurf' | 'zed' | 'sublime' | 'rider' | 'webstorm' | 'idea' | 'xcode';
+export const EDITOR_APPS: EditorApp[] = ['vscode', 'cursor', 'windsurf', 'zed', 'sublime', 'rider', 'webstorm', 'idea', 'xcode'];
+export const EDITOR_NAMES: Record<EditorApp, string> = {
+  vscode: 'VS Code', cursor: 'Cursor', windsurf: 'Windsurf', zed: 'Zed', sublime: 'Sublime Text',
+  rider: 'Rider', webstorm: 'WebStorm', idea: 'IntelliJ IDEA', xcode: 'Xcode',
+};
+/** Settings → Editor: the first installed of a short list, the system's default app for text, or one editor. */
+export type EditorChoice = 'auto' | 'system' | EditorApp;
+
+/** POST /api/skills/:id/open. The path is rebuilt from the inventory; `rel` must be one of the skill's files. */
+export interface SkillOpenRequest { action: 'editor' | 'reveal'; rel?: string }
+export interface SkillOpenResult { ok: boolean; app?: string; error?: 'not-found' | 'unsupported' | 'failed' }
+
 export type SessionKind = 'interactive' | 'automated';
 
 /** Whether a subscription window exists: reported by the status line ('present'), known to be absent
@@ -657,6 +672,8 @@ export interface Settings {
   recommendations: { unusedDays: number; dismissed: string[] };
   /** "Open in terminal": which app hosts the sessions ('auto' detects it per session; 'off' hides the button). Additive (0.6+). */
   terminal: { app: TerminalChoice };
+  /** Which app "Open in editor" uses for skill files. */
+  editor: { app: EditorChoice };
   /** Names you gave sessions in Clorbit, by session id (Additive, 0.7+). Kept in Clorbit's own database — never written to
    *  ~/.claude; a PUT replaces the whole map (at most MAX_SESSION_NAMES, see shared/settings.ts). */
   sessionNames: Record<string, string>;
@@ -686,6 +703,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: { gravity: true, pins: {} },
   recommendations: { unusedDays: 30, dismissed: [] },
   terminal: { app: 'auto' },
+  editor: { app: 'auto' },
   sessionNames: {},
 };
 
@@ -700,9 +718,11 @@ export interface AboutInfo {
   system: { available: boolean; tool: 'osascript' | 'notify-send' | null; platform: string };
   /** Additive (0.3+): the subscription plan; null without a signed-in subscription. */
   plan?: Plan | null;
+  /** Additive (0.9+): editors installed on this machine (macOS), for Settings → Editor. */
+  editors?: EditorApp[];
 }
 
-// Endpoints (all GET except /api/hook, PUT /api/settings and POST /api/notify/test). Every GET accepts `lang=en|uk` (default en):
+// Endpoints (all GET except /api/hook, PUT /api/settings, POST /api/notify/test and the POSTs to sessions and skills). Every GET accepts `lang=en|uk` (default en):
 //   /api/health                                 → HealthInfo (identifies a running Clorbit; used by the CLI)
 //   /api/live                                   → LiveSnapshot
 //   /api/events                                 → SSE, each message is data: ClorbitEvent (& EventContext)
@@ -729,6 +749,7 @@ export interface AboutInfo {
 //   /api/skills?from&to                         → SkillsReport (every skill on disk with usage in the range)
 //   /api/skills/:id?from&to                     → SkillDetail (404 for an unknown id)
 //   /api/skills/:id/file?rel=                   → SkillFileText (rel must be one of the skill's files)
+//   POST /api/skills/:id/open                  → SkillOpenResult (body SkillOpenRequest; a local page only)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
 
 /** GET /api/health — cheap identity check used by `clorbit status|start|stop`. */

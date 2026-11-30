@@ -10,7 +10,7 @@ export default {
 
   // Top navigation
   'nav.overview': 'Огляд',
-  'nav.attribution': 'Скіли й плагіни',
+  'nav.attribution': 'Скіли',
   'nav.mcp': 'MCP',
   'nav.tools': 'Інструменти',
   'nav.subagents': 'Субагенти',

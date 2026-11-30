@@ -247,14 +247,14 @@ function en() {
         unnamed: 'unnamed',
         titleOne: (name: string, per: number) => `The ${name} hook adds ~${N(per)} tokens to every session`,
         titleMany: (n: number, per: number) => `${n} hooks add ~${N(per)} tokens to every session`,
-        detail: 'These hooks come from your settings files, not from a plugin that Clorbit recognized, and the text they print is added to the context at the start of every session (and subagent). Plugin hooks are covered on the Skills & plugins tab.',
+        detail: 'These hooks come from your settings files, not from a plugin that Clorbit recognized, and the text they print is added to the context at the start of every session (and subagent). Plugin hooks are covered on the Skills tab.',
         evidence: (name: string, per: number, sessions: number) => `${name}: ≈ ${N(per)} tokens per session, in ${sessions} ${plural(sessions, 'en', ['session', 'sessions'])} in the last 30 days`,
         action: (name: string) => `Review the ${name} hook that adds context at startup`,
         why: (per: number, settingsFile: string) => `it adds ≈ ${N(per)} tokens to every session. Find it in ${settingsFile} or in a project's .claude/settings.json / settings.local.json, and suggest how to shorten its output or print it only when needed. If it belongs to a plugin, tell me which`,
         summary: (n: number) => `${n} ${plural(n, 'en', ['hook adds', 'hooks add'])} text to the context at the start of every session.`,
       },
       skillListing: {
-        actionable: (per: number) => `Acting on the Skills & plugins recommendations would save ≈ ${N(per)} tokens of startup context per session`,
+        actionable: (per: number) => `Acting on the Skills recommendations would save ≈ ${N(per)} tokens of startup context per session`,
       },
       startupTotal: {
         subagents: (n: number, per: number, total: number) => `Subagents start with their own startup context: ${N(n)} in this period × ≈ ${N(per)} ≈ ${N(total)} tokens`,
@@ -426,7 +426,7 @@ function en() {
 
       // ---------- Subscription limits (recommend-limits.ts) ----------
       limits: {
-        page: { skills: 'Skills & plugins', mcp: 'MCP', startup: 'Startup context', tools: 'Tools', subagents: 'Subagents', sessions: 'Sessions', overview: 'Overview', limits: 'Limits', session: 'Session' } as Record<string, string>,
+        page: { skills: 'Skills', mcp: 'MCP', startup: 'Startup context', tools: 'Tools', subagents: 'Subagents', sessions: 'Sessions', overview: 'Overview', limits: 'Limits', session: 'Session' } as Record<string, string>,
         connect: {
           title: 'Subscription limits are not connected',
           detail: 'Clorbit reads your 5-hour and weekly limits from Claude Code\'s status line. Once connected, this panel shows how fast you use them, whether a window runs out before it resets, and what eats it.',
@@ -695,14 +695,14 @@ function uk(): InsightText {
         unnamed: 'без назви',
         titleOne: (name, per) => `Хук ${name} додає ~${N(per)} токенів у кожну сесію`,
         titleMany: (n, per) => `${n} ${plural(n, 'uk', ['хук додає', 'хуки додають', 'хуків додають'])} ~${N(per)} токенів у кожну сесію`,
-        detail: 'Ці хуки походять з твоїх файлів налаштувань, а не з плагіна, який Clorbit розпізнав, і текст, який вони друкують, додається в контекст на старті кожної сесії (і субагента). Хуки плагінів — на вкладці «Скіли й плагіни».',
+        detail: 'Ці хуки походять з твоїх файлів налаштувань, а не з плагіна, який Clorbit розпізнав, і текст, який вони друкують, додається в контекст на старті кожної сесії (і субагента). Хуки плагінів — на вкладці «Скіли».',
         evidence: (name, per, sessions) => `${name}: ≈ ${N(per)} токенів на сесію, у ${sessions} ${plural(sessions, 'uk', ['сесії', 'сесіях', 'сесіях'])} за останні 30 днів`,
         action: (name) => `Переглянути хук ${name}, що додає контекст на старті`,
         why: (per, settingsFile) => `він додає ≈ ${N(per)} токенів у кожну сесію. Знайди його в ${settingsFile} або в .claude/settings.json / settings.local.json проєкту й запропонуй, як скоротити його вивід або друкувати його лише за потреби. Якщо він належить плагіну — скажи якому`,
         summary: (n) => `${n} ${plural(n, 'uk', ['хук додає', 'хуки додають', 'хуків додають'])} текст у контекст на старті кожної сесії.`,
       },
       skillListing: {
-        actionable: (per) => `Рекомендації на вкладці «Скіли й плагіни» заощадили б ≈ ${N(per)} токенів стартового контексту на сесію`,
+        actionable: (per) => `Рекомендації на вкладці «Скіли» заощадили б ≈ ${N(per)} токенів стартового контексту на сесію`,
       },
       startupTotal: {
         subagents: (n, per, total) => `Субагенти стартують зі своїм стартовим контекстом: ${N(n)} за період × ≈ ${N(per)} ≈ ${N(total)} токенів`,
@@ -872,7 +872,7 @@ function uk(): InsightText {
       },
 
       limits: {
-        page: { skills: 'Скіли й плагіни', mcp: 'MCP', startup: 'Стартовий контекст', tools: 'Інструменти', subagents: 'Субагенти', sessions: 'Сесії', overview: 'Огляд', limits: 'Ліміти', session: 'Сесія' },
+        page: { skills: 'Скіли', mcp: 'MCP', startup: 'Стартовий контекст', tools: 'Інструменти', subagents: 'Субагенти', sessions: 'Сесії', overview: 'Огляд', limits: 'Ліміти', session: 'Сесія' },
         connect: {
           title: 'Ліміти підписки не підключені',
           detail: 'Clorbit читає твої 5-годинний і тижневий ліміти зі статус-рядка Claude Code. Після підключення ця панель покаже, як швидко ти їх витрачаєш, чи закінчиться вікно до скидання і що його з\'їдає.',

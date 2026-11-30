@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { t, tp, type MsgKey } from '../i18n';
 import { useData } from '../lib/api';
 import { fmtInt, fmtPct } from '../lib/format';
@@ -84,10 +84,21 @@ export default function AnalyticsLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [route.path]);
+  // Sticky side panels sit under the top bar, whose height changes (demo strip, wrapping tabs): --nav-bottom.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const set = () => document.documentElement.style.setProperty('--nav-bottom', `${Math.round(el.getBoundingClientRect().height + 12)}px`);
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    set();
+    return () => ro.disconnect();
+  }, []);
   return (
     <div className="shell">
       <Starfield />
-      <nav className="topnav glass" aria-label={t('nav.sections')}>
+      <nav ref={navRef} className="topnav glass" aria-label={t('nav.sections')}>
         <div className="topnav__left">
           <a className="back" href={href('/')}>
             <span aria-hidden>←</span> {t('nav.galaxy')}

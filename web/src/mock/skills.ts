@@ -179,7 +179,8 @@ function refsIn(defs: SkillDef[], id: string): string[] {
 export function mockSkills(r: Range, now = Date.now()): SkillsReport {
   const { defs, seeds } = build();
   const skills: SkillRow[] = defs.map(({ files, ...d }) => ({ ...d, ...usage(d.id, seeds.get(d.id)!, r, now), refsIn: refsIn(defs, d.id), fileCount: files.length }));
-  const byName = (n: string) => defs.find((d) => d.name === n && d.source.kind !== 'project' && !(d.source.kind === 'plugin' && !d.source.enabled))!.id;
+  // A co-used name: the enabled, non-project skill first (own frontend-design over design-kit's), else any.
+  const byName = (n: string) => (defs.find((d) => d.name === n && d.source.kind !== 'project' && d.source.enabled !== false) ?? defs.find((d) => d.name === n))!.id;
   const scale = Math.min(3, days(r) / 14);
   const co: [string, string, number][] = CO.map(([a, b, n]): [string, string, number] => {
     const [x, y] = [byName(a), byName(b)].sort();

@@ -15,7 +15,7 @@ const ReplayPage = lazy(() => import('./galaxy/ReplayPage'));
 import { Empty, Loading } from './components/ui';
 import Overview from './pages/Overview';
 
-const Attribution = lazy(() => import('./pages/Attribution'));
+const SkillsPage = lazy(() => import('./pages/skills/SkillsPage'));
 const Mcp = lazy(() => import('./pages/Mcp'));
 const Tools = lazy(() => import('./pages/Tools'));
 const Subagents = lazy(() => import('./pages/Subagents'));
@@ -35,7 +35,7 @@ function AnalyticsRoute() {
         page = <Overview />;
         break;
       case 'attribution':
-        page = <Attribution />;
+        page = <SkillsPage />;
         break;
       case 'mcp':
         page = <Mcp />;
