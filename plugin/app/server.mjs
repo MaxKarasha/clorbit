@@ -1221,7 +1221,7 @@ var SUMMARY_VERSION, MIN_SUMMARY_VERSION;
 var init_types = __esm({
   "server/types.ts"() {
     "use strict";
-    SUMMARY_VERSION = 10;
+    SUMMARY_VERSION = 11;
     MIN_SUMMARY_VERSION = 5;
   }
 });
@@ -5548,7 +5548,7 @@ async function scanFile(projectsDir, file, prev, opts, onEvent) {
   s.mtimeMs = st.mtimeMs;
   return { summary: s, changed: true, resumed, bytes: s.offset - start };
 }
-var COMMAND_RE, RECENT_REQ, MAX_PENDING, MAX_TOOLNAMES, BIG_RESULT, MAX_BIG, REBUILD_MIN_CTX, REBUILD_SHARE, IDLE_GAP_MS, IDLE_LONG_MS, CTX_HI, SIMPLE_MAX_REQS, SIMPLE_MAX_OUT, LABELS, ENV_TYPES, PROJECTS_MARK, textOf, ERROR_KINDS, MAX_TASK_ENDS, FileScanner;
+var COMMAND_START_RE, COMMAND_NAME_RE, RECENT_REQ, MAX_PENDING, MAX_TOOLNAMES, BIG_RESULT, MAX_BIG, REBUILD_MIN_CTX, REBUILD_SHARE, IDLE_GAP_MS, IDLE_LONG_MS, CTX_HI, SIMPLE_MAX_REQS, SIMPLE_MAX_OUT, LABELS, ENV_TYPES, PROJECTS_MARK, textOf, ERROR_KINDS, MAX_TASK_ENDS, FileScanner;
 var init_scanner = __esm({
   "server/scanner.ts"() {
     "use strict";
@@ -5556,7 +5556,8 @@ var init_scanner = __esm({
     init_types();
     init_util();
     init_i18n();
-    COMMAND_RE = /^\s*<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
+    COMMAND_START_RE = /^\s*<command-(?:message|name)>/;
+    COMMAND_NAME_RE = /<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
     RECENT_REQ = 64;
     MAX_PENDING = 300;
     MAX_TOOLNAMES = 400;
@@ -5837,10 +5838,12 @@ var init_scanner = __esm({
         this.meta(d);
         const content = msg.content;
         const sidechain = d.isSidechain === true && this.isMain;
-        if (d.type === "user" && !d.isMeta && typeof content === "string") {
-          const m = COMMAND_RE.exec(content);
+        const prompt = typeof content === "string" ? content : Array.isArray(content) && !content.some((x) => x?.type === "tool_result") ? content.filter((x) => x?.type === "text").map((x) => String(x.text ?? "")).join("\n") : "";
+        if (d.type === "user" && !d.isMeta && ts && COMMAND_START_RE.test(prompt)) {
+          const head = prompt.slice(0, prompt.search(/<\/command-name>/) + "</command-name>".length);
+          const m = COMMAND_NAME_RE.exec(head);
           if (m) {
-            const { b } = this.day(ts || Date.now());
+            const { b } = this.day(ts);
             const runs = b.commandRuns ??= {};
             runs[m[1]] = (runs[m[1]] ?? 0) + 1;
           }
@@ -9412,16 +9415,26 @@ function listFiles(dir) {
       if (e.isDirectory()) walk(abs, r);
       else if (e.isFile()) {
         let bytes = 0;
+        let mtime = 0;
         try {
-          bytes = fs13.statSync(abs).size;
+          const st = fs13.statSync(abs);
+          bytes = st.size;
+          mtime = st.mtimeMs;
         } catch {
         }
-        out.push({ rel: r, bytes });
+        out.push({ rel: r, bytes, mtime });
       }
     }
   };
   walk(dir, "");
   return out;
+}
+function tokensOf(file, key) {
+  const hit = mdTokens.get(file);
+  if (hit && hit.key === key) return hit.tokens;
+  const tokens = refTokens(readText(file) ?? "");
+  mdTokens.set(file, { key, tokens });
+  return tokens;
 }
 function readFolder(dir) {
   const file = path14.join(dir, "SKILL.md");
@@ -9432,18 +9445,21 @@ function readFolder(dir) {
     return null;
   }
   if (!st.isFile()) return null;
-  const key = `${st.mtimeMs}:${st.size}`;
+  const listed = listFiles(dir);
+  const files = listed.map(({ rel, bytes }) => ({ rel, bytes }));
+  const key = `${st.mtimeMs}:${st.size}|` + listed.map((f) => `${f.rel}:${f.bytes}:${f.mtime}`).join("|");
   const hit = folderCache.get(dir);
   if (hit && hit.key === key) return hit.v;
   const text = readText(file) ?? "";
   const { fm } = parseFrontmatter(text);
-  const files = listFiles(dir);
-  let refText = text;
-  for (const f of files) {
-    if (f.rel === "SKILL.md" || !f.rel.endsWith(".md") || refText.length + f.bytes > MAX_REF_TEXT) continue;
-    refText += "\n" + (readText(path14.join(dir, f.rel)) ?? "");
+  const tokens = new Set(refTokens(text));
+  let budget = text.length;
+  for (const f of listed) {
+    if (f.rel === "SKILL.md" || !f.rel.endsWith(".md") || budget + f.bytes > MAX_REF_TEXT) continue;
+    budget += f.bytes;
+    for (const tok of tokensOf(path14.join(dir, f.rel), `${f.bytes}:${f.mtime}`)) tokens.add(tok);
   }
-  const v = { fm, text, tokens: refTokens(refText), files, bytes: st.size, mtime: st.mtimeMs, hash: createHash("sha1").update(text).digest("hex") };
+  const v = { fm, text, tokens: [...tokens], files, bytes: st.size, mtime: st.mtimeMs, hash: createHash("sha1").update(text).digest("hex") };
   folderCache.set(dir, { key, v });
   return v;
 }
@@ -9632,7 +9648,7 @@ function scanSkills(env2) {
     const skillsDir = path14.join(base, "skills");
     const names3 = subdirs(skillsDir);
     if (!names3.length) continue;
-    const family = familyOf(root);
+    const family = familyOf(gitRootOf(root));
     for (const name of names3) {
       const dir = path14.join(skillsDir, name);
       const f = readFolder(dir);
@@ -9682,7 +9698,7 @@ function skillInventory(store2, now = Date.now()) {
   memo2 = { at: now, key, v };
   return v;
 }
-var MAX_FILES, MAX_REF_TEXT, SKIP_DIRS, isDir, readText, subdirs, folderCache, TOKEN, REF_RES, memo2, TTL_MS;
+var MAX_FILES, MAX_REF_TEXT, SKIP_DIRS, isDir, readText, subdirs, folderCache, mdTokens, TOKEN, REF_RES, memo2, TTL_MS;
 var init_skills = __esm({
   "server/skills.ts"() {
     "use strict";
@@ -9712,6 +9728,7 @@ var init_skills = __esm({
       }
     };
     folderCache = /* @__PURE__ */ new Map();
+    mdTokens = /* @__PURE__ */ new Map();
     TOKEN = /[A-Za-z0-9][\w.-]*(?::[A-Za-z0-9][\w.-]*)?/.source;
     REF_RES = [
       new RegExp("`/?(" + TOKEN + ")`", "g"),

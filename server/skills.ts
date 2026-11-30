@@ -69,8 +69,9 @@ export function parseFrontmatter(text: string): { fm: Record<string, string>; bo
 interface Folder { fm: Record<string, string>; text: string; tokens: string[]; files: SkillFile[]; bytes: number; mtime: number; hash: string }
 const folderCache = new Map<string, { key: string; v: Folder }>();
 
-function listFiles(dir: string): SkillFile[] {
-  const out: SkillFile[] = [];
+/** Files of a skill folder with their mtimes (the mtime stays on the server, for the caches). */
+function listFiles(dir: string): (SkillFile & { mtime: number })[] {
+  const out: (SkillFile & { mtime: number })[] = [];
   const walk = (d: string, rel: string) => {
     let ents: fs.Dirent[];
     try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
@@ -83,8 +84,9 @@ function listFiles(dir: string): SkillFile[] {
       if (e.isDirectory()) walk(abs, r);
       else if (e.isFile()) {
         let bytes = 0;
-        try { bytes = fs.statSync(abs).size; } catch { /* gone */ }
-        out.push({ rel: r, bytes });
+        let mtime = 0;
+        try { const st = fs.statSync(abs); bytes = st.size; mtime = st.mtimeMs; } catch { /* gone */ }
+        out.push({ rel: r, bytes, mtime });
       }
     }
   };
@@ -92,23 +94,40 @@ function listFiles(dir: string): SkillFile[] {
   return out;
 }
 
+/** Reference tokens of one .md file, re-read only when its own mtime or size changes. */
+const mdTokens = new Map<string, { key: string; tokens: string[] }>();
+function tokensOf(file: string, key: string): string[] {
+  const hit = mdTokens.get(file);
+  if (hit && hit.key === key) return hit.tokens;
+  const tokens = refTokens(readText(file) ?? '');
+  mdTokens.set(file, { key, tokens });
+  return tokens;
+}
+
+/**
+ * A skill folder. The file list is read on every scan (the inventory itself is rescanned at most every 30 s), so
+ * added and removed files show up; SKILL.md and the other .md files are re-read only when their mtime or size change.
+ */
 function readFolder(dir: string): Folder | null {
   const file = path.join(dir, 'SKILL.md');
   let st: fs.Stats;
   try { st = fs.statSync(file); } catch { return null; }
   if (!st.isFile()) return null;
-  const key = `${st.mtimeMs}:${st.size}`;
+  const listed = listFiles(dir);
+  const files: SkillFile[] = listed.map(({ rel, bytes }) => ({ rel, bytes }));
+  const key = `${st.mtimeMs}:${st.size}|` + listed.map((f) => `${f.rel}:${f.bytes}:${f.mtime}`).join('|');
   const hit = folderCache.get(dir);
   if (hit && hit.key === key) return hit.v;
   const text = readText(file) ?? '';
   const { fm } = parseFrontmatter(text);
-  const files = listFiles(dir);
-  let refText = text;
-  for (const f of files) {
-    if (f.rel === 'SKILL.md' || !f.rel.endsWith('.md') || refText.length + f.bytes > MAX_REF_TEXT) continue;
-    refText += '\n' + (readText(path.join(dir, f.rel)) ?? '');
+  const tokens = new Set(refTokens(text));
+  let budget = text.length;
+  for (const f of listed) {
+    if (f.rel === 'SKILL.md' || !f.rel.endsWith('.md') || budget + f.bytes > MAX_REF_TEXT) continue;
+    budget += f.bytes;
+    for (const tok of tokensOf(path.join(dir, f.rel), `${f.bytes}:${f.mtime}`)) tokens.add(tok);
   }
-  const v: Folder = { fm, text, tokens: refTokens(refText), files, bytes: st.size, mtime: st.mtimeMs, hash: createHash('sha1').update(text).digest('hex') };
+  const v: Folder = { fm, text, tokens: [...tokens], files, bytes: st.size, mtime: st.mtimeMs, hash: createHash('sha1').update(text).digest('hex') };
   folderCache.set(dir, { key, v });
   return v;
 }
@@ -327,7 +346,7 @@ export function scanSkills(env: SkillScanEnv): SkillDef[] {
     const skillsDir = path.join(base, 'skills');
     const names = subdirs(skillsDir);
     if (!names.length) continue;
-    const family = familyOf(root);
+    const family = familyOf(gitRootOf(root));
     for (const name of names) {
       const dir = path.join(skillsDir, name);
       const f = readFolder(dir);

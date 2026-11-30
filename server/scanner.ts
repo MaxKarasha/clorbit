@@ -12,7 +12,11 @@ import {
 } from './util';
 import { OWN_SKILLS, STARTUP, hookEventKey, hookPluginKey } from './i18n';
 
-const COMMAND_RE = /^\s*<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
+/** A prompt that is a slash command starts with its tag block (<command-message> first for skills and custom
+ *  commands, <command-name> first for built-ins); the name keeps its slash. The skill-loading record names the skill
+ *  without a slash and is not a run. */
+const COMMAND_START_RE = /^\s*<command-(?:message|name)>/;
+const COMMAND_NAME_RE = /<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
 const RECENT_REQ = 64;
 const MAX_PENDING = 300;
 const MAX_TOOLNAMES = 400;
@@ -403,10 +407,15 @@ export class FileScanner {
     const sidechain = d.isSidechain === true && this.isMain;
     // A slash command the user ran (`/design-variants`, `/plugin:skill`): Claude Code records it as a prompt that starts
     // with <command-name>. Built-ins (`/clear`) are counted too; analytics keeps only names that are skills.
-    if (d.type === 'user' && !d.isMeta && typeof content === 'string') {
-      const m = COMMAND_RE.exec(content);
+    const prompt = typeof content === 'string' ? content
+      : Array.isArray(content) && !content.some((x: any) => x?.type === 'tool_result') ? content.filter((x: any) => x?.type === 'text').map((x: any) => String(x.text ?? '')).join('\n')
+      : '';
+    if (d.type === 'user' && !d.isMeta && ts && COMMAND_START_RE.test(prompt)) {
+      // Only the leading tag block: a name mentioned further down the prompt is not this command.
+      const head = prompt.slice(0, prompt.search(/<\/command-name>/) + '</command-name>'.length);
+      const m = COMMAND_NAME_RE.exec(head);
       if (m) {
-        const { b } = this.day(ts || Date.now());
+        const { b } = this.day(ts);
         const runs = (b.commandRuns ??= {});
         runs[m[1]] = (runs[m[1]] ?? 0) + 1;
       }

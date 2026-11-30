@@ -142,6 +142,23 @@ describe('project skills', () => {
   });
 });
 
+describe('project skills in a repo subfolder', () => {
+  it('take the family of the repo, so unrelated repos with the same subfolder name stay apart', () => {
+    const base = path.join(tmp, 'mono');
+    const m1 = path.join(base, 'mono-a'), m2 = path.join(base, 'mono-b'), other = path.join(base, 'other');
+    gitRepo(m1, 'git@github.com:me/mono.git');
+    gitRepo(m2, 'https://github.com/me/mono');
+    gitRepo(other, 'git@github.com:else/other.git');
+    for (const r of [m1, m2]) skill(path.join(r, 'packages', 'web', '.claude', 'skills'), 'ship', 'Ship.\n');
+    skill(path.join(other, 'web', '.claude', 'skills'), 'ship', 'Other ship.\n');
+    const res = scanSkills({ claudeDir: path.join(base, 'none'), projectDirs: [path.join(m1, 'packages', 'web'), path.join(m2, 'packages', 'web', 'src'), path.join(other, 'web')], userEnabledPlugins: {} });
+    fs.mkdirSync(path.join(m2, 'packages', 'web', 'src'), { recursive: true });
+    const again = scanSkills({ claudeDir: path.join(base, 'none'), projectDirs: [path.join(m1, 'packages', 'web'), path.join(m2, 'packages', 'web', 'src'), path.join(other, 'web')], userEnabledPlugins: {} });
+    expect(res.map((x) => x.id).sort()).toEqual(['project:github.com/else/other:ship', 'project:github.com/me/mono:ship']);
+    expect(again.find((x) => x.id === 'project:github.com/me/mono:ship')!.copies).toHaveLength(2);
+  });
+});
+
 describe('references and duplicates', () => {
   it('backticks, /commands and qualified names resolve; self-mentions are dropped', () => {
     const dv = by('own:design-variants');
@@ -169,6 +186,23 @@ describe('references and duplicates', () => {
   it('the same bare name in two sources is a duplicate on both', () => {
     expect(by('own:frontend-design').duplicateOf).toEqual(['plugin:frontend-design@mkt:frontend-design']);
     expect(by('plugin:frontend-design@mkt:frontend-design').duplicateOf).toEqual(['own:frontend-design']);
+  });
+});
+
+describe('rescans', () => {
+  it('see added, removed and edited sibling files without a change to SKILL.md', () => {
+    const base = path.join(tmp, 'rescan');
+    skill(path.join(base, 'skills'), 'a', 'Body.\n');
+    skill(path.join(base, 'skills'), 'b', 'Body.\n');
+    const env = { claudeDir: base, projectDirs: [], userEnabledPlugins: {} };
+    const get = () => scanSkills(env).find((x) => x.id === 'own:a')!;
+    expect(get().files.map((f) => f.rel)).toEqual(['SKILL.md']);
+    write(path.join(base, 'skills', 'a', 'notes.md'), 'Then `b`.');
+    expect(get().files.map((f) => f.rel)).toEqual(['SKILL.md', 'notes.md']);
+    expect(get().refsOut).toEqual(['own:b']);
+    fs.rmSync(path.join(base, 'skills', 'a', 'notes.md'));
+    expect(get().files.map((f) => f.rel)).toEqual(['SKILL.md']);
+    expect(get().refsOut).toEqual([]);
   });
 });
 

@@ -17,6 +17,16 @@ describe('slash-command runs', () => {
   it('counts a command record under the command name without the slash', () => {
     expect(runs(user('<command-name>/design-variants</command-name>\n            <command-message>design-variants</command-message>'))).toEqual({ 'design-variants': 1 });
   });
+  it('counts the order Claude Code writes for skills: <command-message> first', () => {
+    expect(runs(user('<command-message>clorbit:clorbit</command-message>\n<command-name>/clorbit:clorbit</command-name>\n<command-args>status</command-args>'))).toEqual({ 'clorbit:clorbit': 1 });
+  });
+  it('counts a command written as a text block', () => {
+    expect(runs(user([{ type: 'text', text: '<command-message>x</command-message>\n<command-name>/design-variants</command-name>' }]))).toEqual({ 'design-variants': 1 });
+  });
+  it('does not count the skill-loading record (no slash) or a record without a timestamp', () => {
+    expect(runs(user('<command-message>x</command-message>\n<command-name>x</command-name>\n<skill-format>true</skill-format>'))).toEqual({});
+    expect(runs({ type: 'user', sessionId: 's-1', message: { role: 'user', content: '<command-name>/x</command-name>' } })).toEqual({});
+  });
   it('keeps the plugin prefix', () => {
     expect(runs(user('<command-name>/clorbit:clorbit</command-name>'), user('  <command-name>/clorbit:clorbit</command-name>'))).toEqual({ 'clorbit:clorbit': 2 });
   });

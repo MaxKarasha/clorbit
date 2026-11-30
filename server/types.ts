@@ -1,7 +1,7 @@
 // Internal server types: the summary of one .jsonl file, persisted in SQLite.
 import type { T4 } from './util';
 
-export const SUMMARY_VERSION = 10;
+export const SUMMARY_VERSION = 11;
 /**
  * The oldest summary version that is still loaded. Older-but-compatible rows of transcripts that still exist are
  * re-parsed on the next scan; archived ones (transcript gone) are kept as they are, so every field added since
@@ -31,7 +31,7 @@ export interface DayBucket {
   mcpTools: Record<string, UsageAgg>; // key 'server\u0001tool'
   tools: Record<string, ToolAgg>;
   skillLoads: Record<string, number>;
-  /** Slash commands the user ran, by name without the slash (`design-variants`, `clorbit:clorbit`, `clear`). v10+. */
+  /** Slash commands the user ran, by name without the slash (`design-variants`, `clorbit:clorbit`, `clear`). v11+ (v10 missed skill runs). */
   commandRuns?: Record<string, number>;
   hours: Record<string, T4>;     // local hour → tokens
   toolCalls: number;
