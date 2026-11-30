@@ -318,6 +318,93 @@ export interface SessionDetail {
   archived?: boolean;
 }
 
+// ---------- Skills (inventory, usage, references) ----------
+
+export type SkillKind = 'own' | 'plugin' | 'synced' | 'project';
+
+export interface SkillSource {
+  kind: SkillKind;
+  /** Map group: 'own' | 'plugin:<plugin>' | 'synced' | 'project:<family>'. */
+  group: string;
+  /** Short display name of the group: the plugin, the repo, 'claude.ai'. */
+  label: string;
+  plugin?: string;
+  marketplace?: string;
+  /** Plugins only: on in the user settings, or (project installs) in that project's settings. */
+  enabled?: boolean;
+  installs?: { scope: string; projectPath?: string }[];
+  /** Projects only: the repo family (normalized origin URL, or the folder name without git). */
+  family?: string;
+  /** Projects only: folder names of the clones that have this skill. */
+  projects?: string[];
+}
+
+export interface SkillFile { rel: string; bytes: number }
+
+export interface SkillDef {
+  /** 'own:<name>' | 'plugin:<plugin>@<marketplace>:<name>' | 'synced:<name>' | 'project:<family>:<name>'. */
+  id: string;
+  /** The skill's folder name. */
+  name: string;
+  /** How Claude Code names it: '<plugin>:<name>', 'anthropic-skills:<name>' or '<name>'. */
+  qualified: string;
+  source: SkillSource;
+  description: string;
+  /** Flat scalar frontmatter fields. */
+  frontmatter: Record<string, string>;
+  /** Absolute folder (the primary copy for project skills). */
+  dir: string;
+  /** Project skills found in several clones of one repo. */
+  copies?: { dir: string; project: string }[];
+  /** > 1 when the clones' SKILL.md differ. */
+  variants?: number;
+  /** Up to 200 files of the skill folder (no node_modules / .git), '/'-separated. */
+  files: SkillFile[];
+  bodyBytes: number;
+  /** SKILL.md characters / 3.6. */
+  tokensApprox: number;
+  /** Ids of skills its .md files mention explicitly (backticks, /command, plugin:name). */
+  refsOut: string[];
+  /** Mentions of a known name that matched several skills. */
+  unresolvedRefs?: string[];
+  /** Other skills with the same folder name. */
+  duplicateOf?: string[];
+}
+
+/** A skill in GET /api/skills: the inventory entry without files, plus usage in the range. */
+export interface SkillRow extends Omit<SkillDef, 'files'> {
+  /** Skill tool calls + slash-command runs in the range. */
+  uses: number;
+  sessions: number;
+  /** Last use over the whole stored history; null = never. */
+  lastUsed: number | null;
+  /** Ids of skills that reference this one. */
+  refsIn: string[];
+  fileCount: number;
+}
+
+export interface SkillsReport {
+  skills: SkillRow[];
+  /** Skills used in the same session: [idA, idB, sessions], idA < idB, only pairs seen in ≥ 2 sessions. */
+  co: [string, string, number][];
+  /** Names used in the range that matched several skills and could not be told apart. */
+  unattributedRuns: Record<string, number>;
+  scannedAt: number;
+}
+
+export interface SkillDetail extends SkillDef {
+  uses: number;
+  sessions: number;
+  lastUsed: number | null;
+  refsIn: string[];
+  /** SKILL.md text, at most 256 KB. */
+  body: string;
+  truncated: boolean;
+  series: { date: string; uses: number }[];
+}
+
+export interface SkillFileText { rel: string; text?: string; binary?: boolean; truncated?: boolean }
+
 // ---------- Replay (time machine) ----------
 
 /**
@@ -639,6 +726,9 @@ export interface AboutInfo {
 //   /api/settings                               → Settings (defaults merged with what was saved)
 //   PUT /api/settings                           → body: a (partial) Settings; validated, clamped, unknown keys dropped → Settings
 //   /api/about                                  → AboutInfo
+//   /api/skills?from&to                         → SkillsReport (every skill on disk with usage in the range)
+//   /api/skills/:id?from&to                     → SkillDetail (404 for an unknown id)
+//   /api/skills/:id/file?rel=                   → SkillFileText (rel must be one of the skill's files)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
 
 /** GET /api/health — cheap identity check used by `clorbit status|start|stop`. */

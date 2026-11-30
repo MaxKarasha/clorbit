@@ -6,6 +6,7 @@ import { mockAttribution, mockInsights, mockLive, mockOverview, mockSessionDetai
 import { mockAbout, mockLimits, mockLimitsHistory } from './limits';
 import { mockReplay } from './replay';
 import { mockAgentChanges } from './changes';
+import { mockSkillDetail, mockSkillFile, mockSkills } from './skills';
 
 /** 'YYYY-MM-DD' (local day; `end` = its last millisecond) or epoch ms. */
 function tsOf(v: string | null, end: boolean, fallback: number): number {
@@ -65,6 +66,9 @@ export function mockResolve(path: string): unknown {
     const to = tsOf(q.get('to'), true, now);
     return mockLimitsHistory(tsOf(q.get('from'), false, to - 7 * 86_400_000), to, now);
   }
+  if (p === '/api/skills') return mockSkills(range);
+  const sk = p.match(/^\/api\/skills\/([^/]+)(\/file)?$/);
+  if (sk) return sk[2] ? mockSkillFile(decodeURIComponent(sk[1]), q.get('rel') ?? '') : mockSkillDetail(decodeURIComponent(sk[1]), range);
   const ac = p.match(/^\/api\/session\/([^/]+)\/agent\/([^/]+)\/changes$/);
   if (ac) return mockAgentChanges(decodeURIComponent(ac[1]), decodeURIComponent(ac[2]));
   const rp = p.match(/^\/api\/session\/([^/]+)\/replay$/);

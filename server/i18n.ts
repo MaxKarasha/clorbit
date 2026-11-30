@@ -280,8 +280,8 @@ export function detailText(lang: Lang) {
 
 /** Generic API error messages. */
 const ERRORS = {
-  en: { badSession: 'Invalid session id', notFound: 'Session not found', getOnly: 'GET only', unknownRoute: 'Unknown route', tooLarge: 'Request too large', forbidden: 'Only a local page can change settings', jsonOnly: 'Send JSON (content-type: application/json)', badJson: 'Invalid JSON' },
-  uk: { badSession: 'Некоректний id сесії', notFound: 'Сесію не знайдено', getOnly: 'Лише GET', unknownRoute: 'Невідомий маршрут', tooLarge: 'Завеликий запит', forbidden: 'Змінювати налаштування може лише локальна сторінка', jsonOnly: 'Надішли JSON (content-type: application/json)', badJson: 'Некоректний JSON' },
+  en: { badSession: 'Invalid session id', notFound: 'Session not found', getOnly: 'GET only', unknownRoute: 'Unknown route', tooLarge: 'Request too large', forbidden: 'Only a local page can change settings', jsonOnly: 'Send JSON (content-type: application/json)', badJson: 'Invalid JSON', skillNotFound: 'No such skill or file' },
+  uk: { badSession: 'Некоректний id сесії', notFound: 'Сесію не знайдено', getOnly: 'Лише GET', unknownRoute: 'Невідомий маршрут', tooLarge: 'Завеликий запит', forbidden: 'Змінювати налаштування може лише локальна сторінка', jsonOnly: 'Надішли JSON (content-type: application/json)', badJson: 'Некоректний JSON', skillNotFound: 'Немає такого скіла чи файлу' },
 };
 
 export function errorText(lang: Lang) {

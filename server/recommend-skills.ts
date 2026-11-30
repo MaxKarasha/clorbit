@@ -36,6 +36,7 @@ function usedInBucket(b: FileSummary['days'][string], plugin: string): boolean {
   const pre = plugin + ':';
   for (const k of Object.keys(b.skills)) if (k.startsWith(pre)) return true;
   for (const k of Object.keys(b.skillLoads)) if (k.startsWith(pre)) return true;
+  for (const k of Object.keys(b.commandRuns ?? {})) if (k.startsWith(pre)) return true;
   for (const k of Object.keys(b.mcpServers)) if (isPluginMcp(k, plugin)) return true;
   const tp = `mcp__plugin_${plugin}_`;
   for (const [k, a] of Object.entries(b.tools)) if (k.startsWith(tp) && a.calls > 0) return true;

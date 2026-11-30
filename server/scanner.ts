@@ -12,6 +12,7 @@ import {
 } from './util';
 import { OWN_SKILLS, STARTUP, hookEventKey, hookPluginKey } from './i18n';
 
+const COMMAND_RE = /^\s*<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
 const RECENT_REQ = 64;
 const MAX_PENDING = 300;
 const MAX_TOOLNAMES = 400;
@@ -400,6 +401,16 @@ export class FileScanner {
     this.meta(d);
     const content = msg.content;
     const sidechain = d.isSidechain === true && this.isMain;
+    // A slash command the user ran (`/design-variants`, `/plugin:skill`): Claude Code records it as a prompt that starts
+    // with <command-name>. Built-ins (`/clear`) are counted too; analytics keeps only names that are skills.
+    if (d.type === 'user' && !d.isMeta && typeof content === 'string') {
+      const m = COMMAND_RE.exec(content);
+      if (m) {
+        const { b } = this.day(ts || Date.now());
+        const runs = (b.commandRuns ??= {});
+        runs[m[1]] = (runs[m[1]] ?? 0) + 1;
+      }
+    }
     let hasResult = false;
     if (Array.isArray(content)) {
       for (const blk of content) {

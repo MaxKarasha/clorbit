@@ -21,6 +21,7 @@ import { SettingsStore } from './settings';
 import { sessionDetail } from './session-detail';
 import { sessionReplay } from './replay';
 import { sessionAgentChanges } from './changes';
+import { skillDetail, skillFile, skillsReport } from './skills-api';
 import { Store } from './store';
 import { TerminalLocator } from './terminal';
 import { setSessionNames } from './titles';
@@ -186,6 +187,19 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/analytics/overview') return json(res, 200, overview(store, parseRange(url.searchParams)));
     if (p === '/api/analytics/attribution') return json(res, 200, attribution(store, parseRange(url.searchParams), lang));
+    if (p === '/api/skills') return json(res, 200, skillsReport(store, parseRange(url.searchParams)));
+    const sk = /^\/api\/skills\/([^/]{1,600})(\/file)?$/.exec(p);
+    if (sk) {
+      // Ids hold ':' and '/' (project:github.com/me/repo:name), so the client sends them URI-encoded.
+      let id: string;
+      try { id = decodeURIComponent(sk[1]); } catch { return json(res, 400, { error: err.skillNotFound }); }
+      if (sk[2]) {
+        const f = skillFile(store, id, url.searchParams.get('rel') ?? '');
+        return f ? json(res, 200, f) : json(res, 404, { error: err.skillNotFound });
+      }
+      const d = skillDetail(store, id, parseRange(url.searchParams));
+      return d ? json(res, 200, d) : json(res, 404, { error: err.skillNotFound });
+    }
     if (p === '/api/analytics/sessions') return json(res, 200, sessions(store, parseRange(url.searchParams), url.searchParams.get('project')));
     const rp = /^\/api\/session\/([^/]+)\/replay$/.exec(p);
     if (rp) {

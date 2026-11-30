@@ -7,6 +7,8 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 ### Added
 
 - **Profile menu.** The round profile button (galaxy, analytics, time machine) opens a small menu instead of the settings panel: **Settings…**, **Language** (EN | UK), and on the galaxy **Cowork** (when there are Cowork sessions), **Auto tour** and **How to read the galaxy**, plus the Clorbit version. The language switch and the galaxy's Tour, Cowork and `?` buttons left the top bars. Arrow keys move through the menu, Esc closes it and returns focus to the button.
+- **Skill inventory and usage API.** The server reads every skill on disk: your own (`~/.claude/skills`), the ones synced from claude.ai (`~/.claude/skills/synced`), plugin skills (only the install paths recorded in `installed_plugins.json`) and project skills (`<project>/.claude/skills` of every folder your sessions ran in; clones of one repo, told apart by their `origin`, merge into one skill with its copies). `GET /api/skills`, `/api/skills/:id` and `/api/skills/:id/file` return them with usage in the range, explicit references between skills (a name in backticks, `/name` or `plugin:name` in their `.md` files), skills used in the same sessions, and the instructions and files read-only. A name that several skills share is counted by the folder the session ran in (your own skill first, as Claude Code does).
+- **Slash-command runs count as skill use.** Running a skill as `/name` is now counted next to the Skill tool calls (summary version 10; transcripts are re-read once), so a skill you only start by hand is no longer reported as unused.
 
 ## 0.8.0
 

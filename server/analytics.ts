@@ -170,6 +170,13 @@ export function mcpDisplayNames(store: Store): Map<string, string> {
   return m;
 }
 
+/** Skill names Claude Code listed in any stored session (`name`, `plugin:name`). */
+export function knownSkillNames(store: Store): Set<string> {
+  const out = new Set<string>();
+  for (const s of store.files.values()) for (const k of Object.keys(s.skillsByName ?? {})) out.add(k);
+  return out;
+}
+
 export function attribution(store: Store, range: Range, lang: Lang = 'en'): AttributionReport {
   return memoize(store, `attr:${lang}:${range.from}:${range.to}`, () => {
     const ctx = new Ctx(store);
@@ -177,6 +184,7 @@ export function attribution(store: Store, range: Range, lang: Lang = 'en'): Attr
     const subTypes = new Rows();
     let unattributed = 0;
     const mcpByKey = mcpDisplayNames(store); // normalized key → display name
+    const known = knownSkillNames(store);
     for (const { s, b } of ctx.days(range)) {
       const sid = s.sessionId;
       unattributed += b.unattributed;
@@ -184,7 +192,10 @@ export function attribution(store: Store, range: Range, lang: Lang = 'en'): Attr
         const r = skills.addAgg(k, a, sid);
         if (k.includes(':')) r.group = k.split(':')[0];
       }
-      for (const [k, n] of Object.entries(b.skillLoads)) {
+      const loads: [string, number][] = Object.entries(b.skillLoads);
+      // A skill run as a slash command counts as a load; other commands (`/clear`) are not skills.
+      for (const [k, n] of Object.entries(b.commandRuns ?? {})) if (known.has(k)) loads.push([k, n]);
+      for (const [k, n] of loads) {
         const r = skills.get(k);
         r.calls += n; r.sessions.add(sid);
         r.extra.loads = (r.extra.loads ?? 0) + n;

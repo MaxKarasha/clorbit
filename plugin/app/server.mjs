@@ -270,8 +270,8 @@ var init_i18n = __esm({
       }
     };
     ERRORS = {
-      en: { badSession: "Invalid session id", notFound: "Session not found", getOnly: "GET only", unknownRoute: "Unknown route", tooLarge: "Request too large", forbidden: "Only a local page can change settings", jsonOnly: "Send JSON (content-type: application/json)", badJson: "Invalid JSON" },
-      uk: { badSession: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 id \u0441\u0435\u0441\u0456\u0457", notFound: "\u0421\u0435\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E", getOnly: "\u041B\u0438\u0448\u0435 GET", unknownRoute: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442", tooLarge: "\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0437\u0430\u043F\u0438\u0442", forbidden: "\u0417\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0435 \u043B\u0438\u0448\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430", jsonOnly: "\u041D\u0430\u0434\u0456\u0448\u043B\u0438 JSON (content-type: application/json)", badJson: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON" }
+      en: { badSession: "Invalid session id", notFound: "Session not found", getOnly: "GET only", unknownRoute: "Unknown route", tooLarge: "Request too large", forbidden: "Only a local page can change settings", jsonOnly: "Send JSON (content-type: application/json)", badJson: "Invalid JSON", skillNotFound: "No such skill or file" },
+      uk: { badSession: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 id \u0441\u0435\u0441\u0456\u0457", notFound: "\u0421\u0435\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E", getOnly: "\u041B\u0438\u0448\u0435 GET", unknownRoute: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442", tooLarge: "\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0437\u0430\u043F\u0438\u0442", forbidden: "\u0417\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0435 \u043B\u0438\u0448\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430", jsonOnly: "\u041D\u0430\u0434\u0456\u0448\u043B\u0438 JSON (content-type: application/json)", badJson: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON", skillNotFound: "\u041D\u0435\u043C\u0430\u0454 \u0442\u0430\u043A\u043E\u0433\u043E \u0441\u043A\u0456\u043B\u0430 \u0447\u0438 \u0444\u0430\u0439\u043B\u0443" }
     };
   }
 });
@@ -743,6 +743,11 @@ function mcpDisplayNames(store2) {
   }
   return m;
 }
+function knownSkillNames(store2) {
+  const out = /* @__PURE__ */ new Set();
+  for (const s of store2.files.values()) for (const k of Object.keys(s.skillsByName ?? {})) out.add(k);
+  return out;
+}
 function attribution(store2, range, lang = "en") {
   return memoize(store2, `attr:${lang}:${range.from}:${range.to}`, () => {
     const ctx = new Ctx(store2);
@@ -750,6 +755,7 @@ function attribution(store2, range, lang = "en") {
     const subTypes = new Rows();
     let unattributed = 0;
     const mcpByKey = mcpDisplayNames(store2);
+    const known2 = knownSkillNames(store2);
     for (const { s, b } of ctx.days(range)) {
       const sid = s.sessionId;
       unattributed += b.unattributed;
@@ -757,7 +763,9 @@ function attribution(store2, range, lang = "en") {
         const r = skills.addAgg(k, a, sid);
         if (k.includes(":")) r.group = k.split(":")[0];
       }
-      for (const [k, n] of Object.entries(b.skillLoads)) {
+      const loads = Object.entries(b.skillLoads);
+      for (const [k, n] of Object.entries(b.commandRuns ?? {})) if (known2.has(k)) loads.push([k, n]);
+      for (const [k, n] of loads) {
         const r = skills.get(k);
         r.calls += n;
         r.sessions.add(sid);
@@ -1194,7 +1202,7 @@ var SUMMARY_VERSION, MIN_SUMMARY_VERSION;
 var init_types = __esm({
   "server/types.ts"() {
     "use strict";
-    SUMMARY_VERSION = 9;
+    SUMMARY_VERSION = 10;
     MIN_SUMMARY_VERSION = 5;
   }
 });
@@ -1956,11 +1964,11 @@ function en() {
         failed: (a, b, err) => `failed to connect in ${a} of ${b} sessions${err ? ` (last error: ${err})` : ""}`,
         auth: (a) => `needed sign-in in ${a} ${plural(a, "en", ["session", "sessions"])}`,
         errors: (e, c) => `${e} of ${c} tool calls returned an error`,
-        evidence: (name, facts) => `${name}: ${facts}`,
+        evidence: (name, facts2) => `${name}: ${facts2}`,
         authAction: (name) => `Sign in to the MCP server ${name} again`,
-        authWhy: (facts, connector, name) => `${facts}. ${connector ? "Reconnect it on claude.ai \u2192 Settings \u2192 Connectors, or " : ""}run /mcp in Claude Code and choose Authenticate (or claude mcp login ${name} in a terminal); I have to do the sign-in myself \u2014 tell me what to click`,
+        authWhy: (facts2, connector, name) => `${facts2}. ${connector ? "Reconnect it on claude.ai \u2192 Settings \u2192 Connectors, or " : ""}run /mcp in Claude Code and choose Authenticate (or claude mcp login ${name} in a terminal); I have to do the sign-in myself \u2014 tell me what to click`,
         fixAction: (name) => `Find out why the MCP server ${name} fails`,
-        fixWhy: (facts, name) => `${facts}. claude mcp get ${name} shows its status and the error; suggest a fix for the command, URL or credentials. If I no longer need it, tell me how to turn it off instead`,
+        fixWhy: (facts2, name) => `${facts2}. claude mcp get ${name} shows its status and the error; suggest a fix for the command, URL or credentials. If I no longer need it, tell me how to turn it off instead`,
         summary: (n) => `${n} MCP ${plural(n, "en", ["server keeps", "servers keep"])} failing to connect or returning errors.`
       },
       mcpHeavy: {
@@ -2090,14 +2098,14 @@ function en() {
           detail: "Each failed call costs a turn and a retry. Declined or interrupted calls are not counted; for Bash, a command that exits with an error (a failing test, grep without matches) is normal work and is not counted either \u2014 only calls Claude Code itself refused or that timed out. MCP servers are on the MCP tab.",
           summary: (n) => `${n} built-in ${plural(n, "en", ["tool fails", "tools fail"])} often.`,
           action: (tool) => `Find out why ${tool} calls fail so often`,
-          why: (facts, kind) => `${facts}. ${kind === "notFound" || kind === "modified" || kind === "notRead" ? "Files probably change under Claude (a formatter, a watcher, another agent) or edits are made from memory: suggest a habit or a hook that fixes it" : kind === "denied" || kind === "hook" ? "Something blocks these calls (permission deny rules, the sandbox or a hook): find which rule or hook and suggest whether to change it or to stop trying" : "Look at recent failures in my transcripts and suggest what to change"}; if a line in CLAUDE.md would help, propose it, but do not add it unless I agree`
+          why: (facts2, kind) => `${facts2}. ${kind === "notFound" || kind === "modified" || kind === "notRead" ? "Files probably change under Claude (a formatter, a watcher, another agent) or edits are made from memory: suggest a habit or a hook that fixes it" : kind === "denied" || kind === "hook" ? "Something blocks these calls (permission deny rules, the sandbox or a hook): find which rule or hook and suggest whether to change it or to stop trying" : "Look at recent failures in my transcripts and suggest what to change"}; if a line in CLAUDE.md would help, propose it, but do not add it unless I agree`
         }
       },
       // ---------- Subagents (recommend-agents.ts) ----------
       agents: {
         model: {
           facts: (top, runs, perRun, mix) => `${top}, ${runs} ${plural(runs, "en", ["run", "runs"])}, \u2248 ${N(perRun)} tokens per run; tools: ${mix || "\u2014"}`,
-          why: (facts, share, saving) => `${facts}; it only reads and searches, so Sonnet should do \u2014 \u2248 ${pct(share)} less of its cost, \u2248 ${N(saving)} tokens' worth in this period (estimate from API prices)`,
+          why: (facts2, share, saving) => `${facts2}; it only reads and searches, so Sonnet should do \u2014 \u2248 ${pct(share)} less of its cost, \u2248 ${N(saving)} tokens' worth in this period (estimate from API prices)`,
           section: "Subagents",
           noteText: (type) => `Start ${type} subagents for searches and lookups with model "sonnet" (or "haiku" for simple file searches); keep the default model for tasks that need deep reasoning.`,
           builtInWhy: (type, launched) => `${type} is a built-in agent: its file is not mine to edit, but the Agent call takes a model per call, and this line asks for it${launched ? ` (it was launched with: ${launched})` : ""}. ${type === "Explore" ? "Other options: a user agent ~/.claude/agents/Explore.md overrides the built-in and keeps its own model field." : 'Another option: CLAUDE_CODE_SUBAGENT_MODEL=sonnet in the "env" of my settings applies to subagents that set no model of their own and get none from the call (it does not change Explore or Plan).'}`,
@@ -2127,7 +2135,7 @@ function en() {
           detail: (burst, min, depth) => `${burst}+ subagents within ${min} minutes, or subagents ${depth} levels deep, usually mean a loop or an instruction that fans out more than intended (workflow agents are not counted). Each subagent pays its own startup context.`,
           summary: (n) => `${n} ${plural(n, "en", ["session", "sessions"])} started many subagents in a short time or nested them deeply.`,
           action: (name) => `Look at what made the session ${name} spawn so many subagents`,
-          why: (facts, sid) => `${facts}; session id ${sid} (its transcript is under ~/.claude/projects/). Find what started them (a skill, a command, a CLAUDE.md line, a loop) and suggest a limit or a cheaper way; do not change anything unless I agree`
+          why: (facts2, sid) => `${facts2}; session id ${sid} (its transcript is under ~/.claude/projects/). Find what started them (a skill, a command, a CLAUDE.md line, a loop) and suggest a limit or a cheaper way; do not change anything unless I agree`
         },
         fail: {
           facts: (known2, error, stopped) => `${error} failed and ${stopped} stopped of ${known2} runs with a known outcome`,
@@ -2136,7 +2144,7 @@ function en() {
           detail: "A failed or stopped subagent still costs its tokens, and the work is usually redone. The outcome comes from the Agent call's result or, for background agents, from their completion notice; runs without one are not counted.",
           summary: (n) => `${n} subagent ${plural(n, "en", ["type often fails", "types often fail"])} or ${n === 1 ? "gets" : "get"} stopped.`,
           action: (type) => `Find out why ${type} subagents fail or get stopped`,
-          why: (facts, errors) => `${facts}. ${errors ? "Look at a few failed runs (their transcripts are in the sessions' subagents folders) and tell me the common cause: a tool that keeps failing, a too-broad task, a timeout" : "Mostly stopped by me: maybe the task given to them is too broad or they take too long \u2014 suggest a narrower brief"}; do not change anything unless I agree`
+          why: (facts2, errors) => `${facts2}. ${errors ? "Look at a few failed runs (their transcripts are in the sessions' subagents folders) and tell me the common cause: a tool that keeps failing, a too-broad task, a timeout" : "Mostly stopped by me: maybe the task given to them is too broad or they take too long \u2014 suggest a narrower brief"}; do not change anything unless I agree`
         }
       },
       // ---------- Sessions (recommend-sessions.ts) ----------
@@ -2391,11 +2399,11 @@ function uk() {
         failed: (a, b, err) => `\u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0438\u0432\u0441\u044F \u0432 ${a} \u0437 ${b} \u0441\u0435\u0441\u0456\u0439${err ? ` (\u043E\u0441\u0442\u0430\u043D\u043D\u044F \u043F\u043E\u043C\u0438\u043B\u043A\u0430: ${err})` : ""}`,
         auth: (a) => `\u0432\u0438\u043C\u0430\u0433\u0430\u0432 \u0432\u0445\u043E\u0434\u0443 \u0432 ${a} ${plural(a, "uk", ["\u0441\u0435\u0441\u0456\u0457", "\u0441\u0435\u0441\u0456\u044F\u0445", "\u0441\u0435\u0441\u0456\u044F\u0445"])}`,
         errors: (e, c) => `${e} \u0437 ${c} \u0432\u0438\u043A\u043B\u0438\u043A\u0456\u0432 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0456\u0432 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0438\u0441\u044C \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E`,
-        evidence: (name, facts) => `${name}: ${facts}`,
+        evidence: (name, facts2) => `${name}: ${facts2}`,
         authAction: (name) => `\u0417\u043D\u043E\u0432\u0443 \u0443\u0432\u0456\u0439\u0442\u0438 \u0432 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 ${name}`,
-        authWhy: (facts, connector, name) => `${facts}. ${connector ? "\u041F\u0435\u0440\u0435\u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0438 \u0439\u043E\u0433\u043E \u043D\u0430 claude.ai \u2192 Settings \u2192 Connectors \u0430\u0431\u043E " : ""}\u0437\u0430\u043F\u0443\u0441\u0442\u0438 /mcp \u0443 Claude Code \u0456 \u0432\u0438\u0431\u0435\u0440\u0438 Authenticate (\u0430\u0431\u043E claude mcp login ${name} \u0443 \u0442\u0435\u0440\u043C\u0456\u043D\u0430\u043B\u0456); \u0432\u0445\u0456\u0434 \u043C\u0443\u0448\u0443 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u044F \u0441\u0430\u043C \u2014 \u043F\u0456\u0434\u043A\u0430\u0436\u0438, \u0449\u043E \u043D\u0430\u0442\u0438\u0441\u043D\u0443\u0442\u0438`,
+        authWhy: (facts2, connector, name) => `${facts2}. ${connector ? "\u041F\u0435\u0440\u0435\u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0438 \u0439\u043E\u0433\u043E \u043D\u0430 claude.ai \u2192 Settings \u2192 Connectors \u0430\u0431\u043E " : ""}\u0437\u0430\u043F\u0443\u0441\u0442\u0438 /mcp \u0443 Claude Code \u0456 \u0432\u0438\u0431\u0435\u0440\u0438 Authenticate (\u0430\u0431\u043E claude mcp login ${name} \u0443 \u0442\u0435\u0440\u043C\u0456\u043D\u0430\u043B\u0456); \u0432\u0445\u0456\u0434 \u043C\u0443\u0448\u0443 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u044F \u0441\u0430\u043C \u2014 \u043F\u0456\u0434\u043A\u0430\u0436\u0438, \u0449\u043E \u043D\u0430\u0442\u0438\u0441\u043D\u0443\u0442\u0438`,
         fixAction: (name) => `\u0417'\u044F\u0441\u0443\u0432\u0430\u0442\u0438, \u0447\u043E\u043C\u0443 \u0437\u0431\u043E\u0457\u0442\u044C MCP-\u0441\u0435\u0440\u0432\u0435\u0440 ${name}`,
-        fixWhy: (facts, name) => `${facts}. claude mcp get ${name} \u043F\u043E\u043A\u0430\u0436\u0435 \u0439\u043E\u0433\u043E \u0441\u0442\u0430\u043D \u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0443; \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0432\u0438\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0438, URL \u0447\u0438 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0445 \u0434\u0430\u043D\u0438\u0445. \u042F\u043A\u0449\u043E \u0432\u0456\u043D \u043C\u0435\u043D\u0456 \u0432\u0436\u0435 \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u2014 \u0441\u043A\u0430\u0436\u0438, \u044F\u043A \u0439\u043E\u0433\u043E \u0432\u0438\u043C\u043A\u043D\u0443\u0442\u0438`,
+        fixWhy: (facts2, name) => `${facts2}. claude mcp get ${name} \u043F\u043E\u043A\u0430\u0436\u0435 \u0439\u043E\u0433\u043E \u0441\u0442\u0430\u043D \u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0443; \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0432\u0438\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0438, URL \u0447\u0438 \u043E\u0431\u043B\u0456\u043A\u043E\u0432\u0438\u0445 \u0434\u0430\u043D\u0438\u0445. \u042F\u043A\u0449\u043E \u0432\u0456\u043D \u043C\u0435\u043D\u0456 \u0432\u0436\u0435 \u043D\u0435 \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u2014 \u0441\u043A\u0430\u0436\u0438, \u044F\u043A \u0439\u043E\u0433\u043E \u0432\u0438\u043C\u043A\u043D\u0443\u0442\u0438`,
         summary: (n) => `${n} ${plural(n, "uk", ["MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \u043F\u043E\u0441\u0442\u0456\u0439\u043D\u043E \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0430\u0454\u0442\u044C\u0441\u044F", "MCP-\u0441\u0435\u0440\u0432\u0435\u0440\u0438 \u043F\u043E\u0441\u0442\u0456\u0439\u043D\u043E \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0430\u044E\u0442\u044C\u0441\u044F", "MCP-\u0441\u0435\u0440\u0432\u0435\u0440\u0456\u0432 \u043F\u043E\u0441\u0442\u0456\u0439\u043D\u043E \u043D\u0435 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0430\u044E\u0442\u044C\u0441\u044F"])} \u0430\u0431\u043E \u043F\u043E\u0432\u0435\u0440\u0442\u0430\u044E\u0442\u044C \u043F\u043E\u043C\u0438\u043B\u043A\u0438.`
       },
       mcpHeavy: {
@@ -2524,14 +2532,14 @@ function uk() {
           detail: "\u041A\u043E\u0436\u0435\u043D \u043D\u0435\u0432\u0434\u0430\u043B\u0438\u0439 \u0432\u0438\u043A\u043B\u0438\u043A \u043A\u043E\u0448\u0442\u0443\u0454 \u0445\u043E\u0434\u0443 \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u0443. \u0412\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u0456 \u0447\u0438 \u043F\u0435\u0440\u0435\u0440\u0432\u0430\u043D\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 \u043D\u0435 \u0432\u0440\u0430\u0445\u043E\u0432\u0443\u044E\u0442\u044C\u0441\u044F; \u0434\u043B\u044F Bash \u043A\u043E\u043C\u0430\u043D\u0434\u0430, \u0449\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E (\u0442\u0435\u0441\u0442, \u0449\u043E \u0432\u043F\u0430\u0432, grep \u0431\u0435\u0437 \u0437\u0431\u0456\u0433\u0456\u0432), \u2014 \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0430 \u0440\u043E\u0431\u043E\u0442\u0430 \u0456 \u0442\u0435\u0436 \u043D\u0435 \u0440\u0430\u0445\u0443\u0454\u0442\u044C\u0441\u044F, \u043B\u0438\u0448\u0435 \u0432\u0438\u043A\u043B\u0438\u043A\u0438, \u044F\u043A\u0456 \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0432 \u0441\u0430\u043C Claude Code, \u0430\u0431\u043E \u0442\u0430\u0439\u043C-\u0430\u0443\u0442\u0438. MCP-\u0441\u0435\u0440\u0432\u0435\u0440\u0438 \u2014 \u043D\u0430 \u0432\u043A\u043B\u0430\u0434\u0446\u0456 MCP.",
           summary: (n) => `${n} ${plural(n, "uk", ["\u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0438\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u0454", "\u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u044E\u0442\u044C", "\u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0438\u0445 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0456\u0432 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u044E\u0442\u044C"])}.`,
           action: (tool) => `\u0417'\u044F\u0441\u0443\u0432\u0430\u0442\u0438, \u0447\u043E\u043C\u0443 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 ${tool} \u0442\u0430\u043A \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u044E\u0442\u044C`,
-          why: (facts, kind) => `${facts}. ${kind === "notFound" || kind === "modified" || kind === "notRead" ? "\u0421\u0445\u043E\u0436\u0435, \u0444\u0430\u0439\u043B\u0438 \u0437\u043C\u0456\u043D\u044E\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0434 Claude (\u0444\u043E\u0440\u043C\u0430\u0442\u0435\u0440, \u0432\u043E\u0442\u0447\u0435\u0440, \u0456\u043D\u0448\u0438\u0439 \u0430\u0433\u0435\u043D\u0442) \u0430\u0431\u043E \u043F\u0440\u0430\u0432\u043A\u0438 \u0440\u043E\u0431\u043B\u044F\u0442\u044C\u0441\u044F \u0437 \u043F\u0430\u043C'\u044F\u0442\u0456: \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0437\u0432\u0438\u0447\u043A\u0443 \u0447\u0438 \u0445\u0443\u043A, \u0449\u043E \u0446\u0435 \u0432\u0438\u043F\u0440\u0430\u0432\u0438\u0442\u044C" : kind === "denied" || kind === "hook" ? "\u0429\u043E\u0441\u044C \u0431\u043B\u043E\u043A\u0443\u0454 \u0446\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 (\u043F\u0440\u0430\u0432\u0438\u043B\u0430 deny, \u043F\u0456\u0441\u043E\u0447\u043D\u0438\u0446\u044F \u0447\u0438 \u0445\u0443\u043A): \u0437\u043D\u0430\u0439\u0434\u0438, \u044F\u043A\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0438 \u0445\u0443\u043A, \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439, \u0447\u0438 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0439\u043E\u0433\u043E, \u0447\u0438 \u043F\u0435\u0440\u0435\u0441\u0442\u0430\u0442\u0438 \u043F\u0440\u043E\u0431\u0443\u0432\u0430\u0442\u0438" : "\u041F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u043D\u0430 \u043D\u0435\u0434\u0430\u0432\u043D\u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0438 \u0432 \u043C\u043E\u0457\u0445 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442\u0430\u0445 \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439, \u0449\u043E \u0437\u043C\u0456\u043D\u0438\u0442\u0438"}; \u044F\u043A\u0449\u043E \u0434\u043E\u043F\u043E\u043C\u043E\u0436\u0435 \u0440\u044F\u0434\u043E\u043A \u0443 CLAUDE.md \u2014 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0439\u043E\u0433\u043E, \u0430\u043B\u0435 \u043D\u0435 \u0434\u043E\u0434\u0430\u0432\u0430\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
+          why: (facts2, kind) => `${facts2}. ${kind === "notFound" || kind === "modified" || kind === "notRead" ? "\u0421\u0445\u043E\u0436\u0435, \u0444\u0430\u0439\u043B\u0438 \u0437\u043C\u0456\u043D\u044E\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0434 Claude (\u0444\u043E\u0440\u043C\u0430\u0442\u0435\u0440, \u0432\u043E\u0442\u0447\u0435\u0440, \u0456\u043D\u0448\u0438\u0439 \u0430\u0433\u0435\u043D\u0442) \u0430\u0431\u043E \u043F\u0440\u0430\u0432\u043A\u0438 \u0440\u043E\u0431\u043B\u044F\u0442\u044C\u0441\u044F \u0437 \u043F\u0430\u043C'\u044F\u0442\u0456: \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0437\u0432\u0438\u0447\u043A\u0443 \u0447\u0438 \u0445\u0443\u043A, \u0449\u043E \u0446\u0435 \u0432\u0438\u043F\u0440\u0430\u0432\u0438\u0442\u044C" : kind === "denied" || kind === "hook" ? "\u0429\u043E\u0441\u044C \u0431\u043B\u043E\u043A\u0443\u0454 \u0446\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0438 (\u043F\u0440\u0430\u0432\u0438\u043B\u0430 deny, \u043F\u0456\u0441\u043E\u0447\u043D\u0438\u0446\u044F \u0447\u0438 \u0445\u0443\u043A): \u0437\u043D\u0430\u0439\u0434\u0438, \u044F\u043A\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0438 \u0445\u0443\u043A, \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439, \u0447\u0438 \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u0439\u043E\u0433\u043E, \u0447\u0438 \u043F\u0435\u0440\u0435\u0441\u0442\u0430\u0442\u0438 \u043F\u0440\u043E\u0431\u0443\u0432\u0430\u0442\u0438" : "\u041F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u043D\u0430 \u043D\u0435\u0434\u0430\u0432\u043D\u0456 \u043F\u043E\u043C\u0438\u043B\u043A\u0438 \u0432 \u043C\u043E\u0457\u0445 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442\u0430\u0445 \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439, \u0449\u043E \u0437\u043C\u0456\u043D\u0438\u0442\u0438"}; \u044F\u043A\u0449\u043E \u0434\u043E\u043F\u043E\u043C\u043E\u0436\u0435 \u0440\u044F\u0434\u043E\u043A \u0443 CLAUDE.md \u2014 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0439\u043E\u0433\u043E, \u0430\u043B\u0435 \u043D\u0435 \u0434\u043E\u0434\u0430\u0432\u0430\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
         }
       },
       // ---------- Субагенти (recommend-agents.ts) ----------
       agents: {
         model: {
           facts: (top, runs, perRun, mix) => `${top}, ${runs} ${plural(runs, "uk", ["\u0437\u0430\u043F\u0443\u0441\u043A", "\u0437\u0430\u043F\u0443\u0441\u043A\u0438", "\u0437\u0430\u043F\u0443\u0441\u043A\u0456\u0432"])}, \u2248 ${N(perRun)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u043D\u0430 \u0437\u0430\u043F\u0443\u0441\u043A; \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438: ${mix || "\u2014"}`,
-          why: (facts, share, saving) => `${facts}; \u0432\u0456\u043D \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u0454 \u0439 \u0448\u0443\u043A\u0430\u0454, \u0442\u043E\u0436 Sonnet \u043C\u0430\u0454 \u0432\u043F\u043E\u0440\u0430\u0442\u0438\u0441\u044F \u2014 \u2248 \u043D\u0430 ${pct(share)} \u0434\u0435\u0448\u0435\u0432\u0448\u0435, \u2248 ${N(saving)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0432 \u0435\u043A\u0432\u0456\u0432\u0430\u043B\u0435\u043D\u0442\u0456 \u0437\u0430 \u043F\u0435\u0440\u0456\u043E\u0434 (\u043E\u0446\u0456\u043D\u043A\u0430 \u0437\u0430 \u0446\u0456\u043D\u0430\u043C\u0438 API)`,
+          why: (facts2, share, saving) => `${facts2}; \u0432\u0456\u043D \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u0454 \u0439 \u0448\u0443\u043A\u0430\u0454, \u0442\u043E\u0436 Sonnet \u043C\u0430\u0454 \u0432\u043F\u043E\u0440\u0430\u0442\u0438\u0441\u044F \u2014 \u2248 \u043D\u0430 ${pct(share)} \u0434\u0435\u0448\u0435\u0432\u0448\u0435, \u2248 ${N(saving)} \u0442\u043E\u043A\u0435\u043D\u0456\u0432 \u0432 \u0435\u043A\u0432\u0456\u0432\u0430\u043B\u0435\u043D\u0442\u0456 \u0437\u0430 \u043F\u0435\u0440\u0456\u043E\u0434 (\u043E\u0446\u0456\u043D\u043A\u0430 \u0437\u0430 \u0446\u0456\u043D\u0430\u043C\u0438 API)`,
           section: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438",
           noteText: (type) => `\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 ${type} \u0434\u043B\u044F \u043F\u043E\u0448\u0443\u043A\u0443 \u0439 \u0434\u043E\u0432\u0456\u0434\u043E\u043A \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u0439 \u0437 model "sonnet" (\u0430\u0431\u043E "haiku" \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u0442\u043E\u0433\u043E \u043F\u043E\u0448\u0443\u043A\u0443 \u0444\u0430\u0439\u043B\u0456\u0432); \u043C\u043E\u0434\u0435\u043B\u044C \u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C \u043B\u0438\u0448\u0438 \u0434\u043B\u044F \u0437\u0430\u0434\u0430\u0447, \u0449\u043E \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0433\u043B\u0438\u0431\u043E\u043A\u0438\u0445 \u043C\u0456\u0440\u043A\u0443\u0432\u0430\u043D\u044C.`,
           builtInWhy: (type, launched) => `${type} \u2014 \u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0438\u0439 \u0430\u0433\u0435\u043D\u0442: \u0439\u043E\u0433\u043E \u0444\u0430\u0439\u043B \u043D\u0435 \u043C\u0435\u043D\u0456 \u0440\u0435\u0434\u0430\u0433\u0443\u0432\u0430\u0442\u0438, \u0430\u043B\u0435 \u0432\u0438\u043A\u043B\u0438\u043A Agent \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u043C\u043E\u0434\u0435\u043B\u044C \u043D\u0430 \u043A\u043E\u0436\u0435\u043D \u0432\u0438\u043A\u043B\u0438\u043A, \u0456 \u0446\u0435\u0439 \u0440\u044F\u0434\u043E\u043A \u043F\u0440\u043E \u0446\u0435 \u043F\u0440\u043E\u0441\u0438\u0442\u044C${launched ? ` (\u0439\u043E\u0433\u043E \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u043B\u0438 \u0437: ${launched})` : ""}. ${type === "Explore" ? "\u0406\u043D\u0448\u0456 \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438: \u0430\u0433\u0435\u043D\u0442 \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 ~/.claude/agents/Explore.md \u043F\u0435\u0440\u0435\u043A\u0440\u0438\u0432\u0430\u0454 \u0432\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0438\u0439 \u0456 \u043C\u0430\u0454 \u0432\u043B\u0430\u0441\u043D\u0435 \u043F\u043E\u043B\u0435 model." : '\u0406\u043D\u0448\u0438\u0439 \u0432\u0430\u0440\u0456\u0430\u043D\u0442: CLAUDE_CODE_SUBAGENT_MODEL=sonnet \u0432 "env" \u043C\u043E\u0457\u0445 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C \u0434\u0456\u0454 \u043D\u0430 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432, \u044F\u043A\u0456 \u043D\u0435 \u043C\u0430\u044E\u0442\u044C \u0432\u043B\u0430\u0441\u043D\u043E\u0457 \u043C\u043E\u0434\u0435\u043B\u0456 \u0439 \u043D\u0435 \u043E\u0442\u0440\u0438\u043C\u0443\u044E\u0442\u044C \u0457\u0457 \u0432\u0456\u0434 \u0432\u0438\u043A\u043B\u0438\u043A\u0443 (\u043D\u0430 Explore \u0456 Plan \u043D\u0435 \u0432\u043F\u043B\u0438\u0432\u0430\u0454).'}`,
@@ -2561,7 +2569,7 @@ function uk() {
           detail: (burst, min, depth) => `${burst}+ \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0437\u0430 ${min} \u0445\u0432\u0438\u043B\u0438\u043D \u0430\u0431\u043E \u0432\u043A\u043B\u0430\u0434\u0435\u043D\u043D\u044F \u043D\u0430 ${depth} \u0440\u0456\u0432\u043D\u0456 \u0437\u0430\u0437\u0432\u0438\u0447\u0430\u0439 \u043E\u0437\u043D\u0430\u0447\u0430\u044E\u0442\u044C \u0446\u0438\u043A\u043B \u0447\u0438 \u0456\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0456\u044E, \u0449\u043E \u0440\u043E\u0437\u0433\u0430\u043B\u0443\u0436\u0443\u0454\u0442\u044C\u0441\u044F \u0431\u0456\u043B\u044C\u0448\u0435, \u043D\u0456\u0436 \u0437\u0430\u0434\u0443\u043C\u0430\u043D\u043E (\u0430\u0433\u0435\u043D\u0442\u0438 \u0432\u043E\u0440\u043A\u0444\u043B\u043E\u0443 \u043D\u0435 \u0432\u0440\u0430\u0445\u043E\u0432\u0443\u044E\u0442\u044C\u0441\u044F). \u041A\u043E\u0436\u0435\u043D \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442 \u043F\u043B\u0430\u0442\u0438\u0442\u044C \u0441\u0432\u0456\u0439 \u0441\u0442\u0430\u0440\u0442\u043E\u0432\u0438\u0439 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442.`,
           summary: (n) => `${n} ${plural(n, "uk", ["\u0441\u0435\u0441\u0456\u044F \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u043B\u0430", "\u0441\u0435\u0441\u0456\u0457 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u043B\u0438", "\u0441\u0435\u0441\u0456\u0439 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u043B\u0438"])} \u0431\u0430\u0433\u0430\u0442\u043E \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0437\u0430 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0447\u0430\u0441 \u0430\u0431\u043E \u0432\u043A\u043B\u0430\u043B\u0430 \u0457\u0445 \u043D\u0430\u0434\u0442\u043E \u0433\u043B\u0438\u0431\u043E\u043A\u043E.`,
           action: (name) => `\u041F\u043E\u0434\u0438\u0432\u0438\u0442\u0438\u0441\u044F, \u0449\u043E \u0437\u043C\u0443\u0441\u0438\u043B\u043E \u0441\u0435\u0441\u0456\u044E ${name} \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0438 \u0441\u0442\u0456\u043B\u044C\u043A\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432`,
-          why: (facts, sid) => `${facts}; id \u0441\u0435\u0441\u0456\u0457 ${sid} (\u0457\u0457 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442 \u2014 \u0443 ~/.claude/projects/). \u0417\u043D\u0430\u0439\u0434\u0438, \u0449\u043E \u0457\u0445 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u043B\u043E (\u0441\u043A\u0456\u043B, \u043A\u043E\u043C\u0430\u043D\u0434\u0430, \u0440\u044F\u0434\u043E\u043A \u0443 CLAUDE.md, \u0446\u0438\u043A\u043B), \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u043B\u0456\u043C\u0456\u0442 \u0430\u0431\u043E \u0434\u0435\u0448\u0435\u0432\u0448\u0438\u0439 \u0441\u043F\u043E\u0441\u0456\u0431; \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
+          why: (facts2, sid) => `${facts2}; id \u0441\u0435\u0441\u0456\u0457 ${sid} (\u0457\u0457 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442 \u2014 \u0443 ~/.claude/projects/). \u0417\u043D\u0430\u0439\u0434\u0438, \u0449\u043E \u0457\u0445 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u043B\u043E (\u0441\u043A\u0456\u043B, \u043A\u043E\u043C\u0430\u043D\u0434\u0430, \u0440\u044F\u0434\u043E\u043A \u0443 CLAUDE.md, \u0446\u0438\u043A\u043B), \u0456 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u043B\u0456\u043C\u0456\u0442 \u0430\u0431\u043E \u0434\u0435\u0448\u0435\u0432\u0448\u0438\u0439 \u0441\u043F\u043E\u0441\u0456\u0431; \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
         },
         fail: {
           facts: (known2, error, stopped) => `${error} \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E \u0456 ${stopped} \u0437\u0443\u043F\u0438\u043D\u0435\u043D\u043E \u0437 ${known2} \u0437\u0430\u043F\u0443\u0441\u043A\u0456\u0432 \u0437 \u0432\u0456\u0434\u043E\u043C\u0438\u043C \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442\u043E\u043C`,
@@ -2570,7 +2578,7 @@ function uk() {
           detail: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442, \u0449\u043E \u0432\u043F\u0430\u0432 \u0447\u0438 \u0431\u0443\u0432 \u0437\u0443\u043F\u0438\u043D\u0435\u043D\u0438\u0439, \u0443\u0441\u0435 \u043E\u0434\u043D\u043E \u043A\u043E\u0448\u0442\u0443\u0454 \u0441\u0432\u043E\u0457\u0445 \u0442\u043E\u043A\u0435\u043D\u0456\u0432, \u0430 \u0440\u043E\u0431\u043E\u0442\u0443 \u0437\u0430\u0437\u0432\u0438\u0447\u0430\u0439 \u0440\u043E\u0431\u043B\u044F\u0442\u044C \u0437\u0430\u043D\u043E\u0432\u043E. \u0420\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 \u0431\u0435\u0440\u0435\u0442\u044C\u0441\u044F \u0437 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u0432\u0438\u043A\u043B\u0438\u043A\u0443 Agent \u0430\u0431\u043E, \u0434\u043B\u044F \u0444\u043E\u043D\u043E\u0432\u0438\u0445 \u0430\u0433\u0435\u043D\u0442\u0456\u0432, \u0437 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F; \u0437\u0430\u043F\u0443\u0441\u043A\u0438 \u0431\u0435\u0437 \u043D\u044C\u043E\u0433\u043E \u043D\u0435 \u0432\u0440\u0430\u0445\u043E\u0432\u0443\u044E\u0442\u044C\u0441\u044F.",
           summary: (n) => `${n} ${plural(n, "uk", ["\u0442\u0438\u043F \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u0454", "\u0442\u0438\u043F\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u044E\u0442\u044C", "\u0442\u0438\u043F\u0456\u0432 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u0447\u0430\u0441\u0442\u043E \u043F\u0430\u0434\u0430\u044E\u0442\u044C"])} \u0430\u0431\u043E \u0437\u0443\u043F\u0438\u043D\u044F\u044E\u0442\u044C\u0441\u044F.`,
           action: (type) => `\u0417'\u044F\u0441\u0443\u0432\u0430\u0442\u0438, \u0447\u043E\u043C\u0443 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438 ${type} \u043F\u0430\u0434\u0430\u044E\u0442\u044C \u0430\u0431\u043E \u0437\u0443\u043F\u0438\u043D\u044F\u044E\u0442\u044C\u0441\u044F`,
-          why: (facts, errors) => `${facts}. ${errors ? "\u041F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u043D\u0435\u0432\u0434\u0430\u043B\u0438\u0445 \u0437\u0430\u043F\u0443\u0441\u043A\u0456\u0432 (\u0457\u0445\u043D\u0456 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442\u0438 \u2014 \u0443 \u0442\u0435\u043A\u0430\u0445 subagents \u0441\u0435\u0441\u0456\u0439) \u0456 \u0441\u043A\u0430\u0436\u0438 \u0441\u043F\u0456\u043B\u044C\u043D\u0443 \u043F\u0440\u0438\u0447\u0438\u043D\u0443: \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442, \u0449\u043E \u043F\u043E\u0441\u0442\u0456\u0439\u043D\u043E \u043F\u0430\u0434\u0430\u0454, \u043D\u0430\u0434\u0442\u043E \u0448\u0438\u0440\u043E\u043A\u0430 \u0437\u0430\u0434\u0430\u0447\u0430, \u0442\u0430\u0439\u043C-\u0430\u0443\u0442" : "\u0417\u0434\u0435\u0431\u0456\u043B\u044C\u0448\u043E\u0433\u043E \u0457\u0445 \u0437\u0443\u043F\u0438\u043D\u044F\u0432 \u044F: \u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0437\u0430\u0434\u0430\u0447\u0430 \u043D\u0430\u0434\u0442\u043E \u0448\u0438\u0440\u043E\u043A\u0430 \u0430\u0431\u043E \u0432\u043E\u043D\u0438 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0437\u0430\u0434\u043E\u0432\u0433\u043E \u2014 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0432\u0443\u0436\u0447\u0435 \u0444\u043E\u0440\u043C\u0443\u043B\u044E\u0432\u0430\u043D\u043D\u044F"}; \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
+          why: (facts2, errors) => `${facts2}. ${errors ? "\u041F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u043A\u0456\u043B\u044C\u043A\u0430 \u043D\u0435\u0432\u0434\u0430\u043B\u0438\u0445 \u0437\u0430\u043F\u0443\u0441\u043A\u0456\u0432 (\u0457\u0445\u043D\u0456 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0442\u0438 \u2014 \u0443 \u0442\u0435\u043A\u0430\u0445 subagents \u0441\u0435\u0441\u0456\u0439) \u0456 \u0441\u043A\u0430\u0436\u0438 \u0441\u043F\u0456\u043B\u044C\u043D\u0443 \u043F\u0440\u0438\u0447\u0438\u043D\u0443: \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442, \u0449\u043E \u043F\u043E\u0441\u0442\u0456\u0439\u043D\u043E \u043F\u0430\u0434\u0430\u0454, \u043D\u0430\u0434\u0442\u043E \u0448\u0438\u0440\u043E\u043A\u0430 \u0437\u0430\u0434\u0430\u0447\u0430, \u0442\u0430\u0439\u043C-\u0430\u0443\u0442" : "\u0417\u0434\u0435\u0431\u0456\u043B\u044C\u0448\u043E\u0433\u043E \u0457\u0445 \u0437\u0443\u043F\u0438\u043D\u044F\u0432 \u044F: \u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0437\u0430\u0434\u0430\u0447\u0430 \u043D\u0430\u0434\u0442\u043E \u0448\u0438\u0440\u043E\u043A\u0430 \u0430\u0431\u043E \u0432\u043E\u043D\u0438 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0437\u0430\u0434\u043E\u0432\u0433\u043E \u2014 \u0437\u0430\u043F\u0440\u043E\u043F\u043E\u043D\u0443\u0439 \u0432\u0443\u0436\u0447\u0435 \u0444\u043E\u0440\u043C\u0443\u043B\u044E\u0432\u0430\u043D\u043D\u044F"}; \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0431\u0435\u0437 \u043C\u043E\u0454\u0457 \u0437\u0433\u043E\u0434\u0438`
         }
       },
       sessions: {
@@ -2834,6 +2842,7 @@ function usageIndex(store2) {
       for (const [k, a] of Object.entries(b.plugins)) bump(v.plugin, k, a.last);
       for (const [k, a] of Object.entries(b.skills)) bump(v.skill, k, a.last);
       for (const [k, n] of Object.entries(b.skillLoads)) if (n > 0) bump(v.skill, k, dayTs(date, s));
+      for (const [k, n] of Object.entries(b.commandRuns ?? {})) if (n > 0) bump(v.skill, k, dayTs(date, s));
       for (const [k, a] of Object.entries(b.mcpServers)) bump(v.mcp, k, a.last);
       for (const [k, a] of Object.entries(b.tools)) if (a.calls > 0) bump(v.tool, k, a.last || dayTs(date, s));
     }
@@ -3587,20 +3596,20 @@ function toolRecommendations(store2, range, lang, env2) {
     const failing = [...agg2.entries()].filter(([, a]) => a.calls >= FAIL_MIN_CALLS && a.err >= FAIL_MIN_ERRORS && a.err >= a.calls * FAIL_MIN_RATE).sort((x, y) => y[1].err - x[1].err || x[0].localeCompare(y[0]));
     if (failing.length) {
       const reasons = (kinds) => Object.entries(kinds).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${T.fail.kind[k] ?? T.fail.kind.other} (${n})`).join(", ");
-      const facts = (tool, a) => T.fail.facts(a.err, a.calls, reasons(a.kinds));
+      const facts2 = (tool, a) => T.fail.facts(a.err, a.calls, reasons(a.kinds));
       out.push({
         id: stableId("failing-tools", failing.map(([t]) => t)),
         severity: failing.some(([, a]) => a.err >= a.calls * 0.3) ? "warn" : "info",
         title: failing.length === 1 ? T.fail.titleOne(failing[0][0], failing[0][1].err / failing[0][1].calls) : T.fail.titleMany(failing.length),
         detail: T.fail.detail,
-        evidence: failing.map(([tool, a]) => `${tool}: ${facts(tool, a)}`),
+        evidence: failing.map(([tool, a]) => `${tool}: ${facts2(tool, a)}`),
         pages: ["tools"],
         scope: "range",
-        targets: failing.map(([tool, a]) => ({ key: tool, label: tool, kind: "tool", note: facts(tool, a) })),
+        targets: failing.map(([tool, a]) => ({ key: tool, label: tool, kind: "tool", note: facts2(tool, a) })),
         prompts: buildPrompts({
           lang,
           summary: T.fail.summary(failing.length),
-          items: failing.map(([tool, a]) => reviewItem({ name: tool, action: T.fail.action(tool), why: T.fail.why(facts(tool, a), Object.keys(a.kinds).sort((x, y) => a.kinds[y] - a.kinds[x])[0] ?? "other") }))
+          items: failing.map(([tool, a]) => reviewItem({ name: tool, action: T.fail.action(tool), why: T.fail.why(facts2(tool, a), Object.keys(a.kinds).sort((x, y) => a.kinds[y] - a.kinds[x])[0] ?? "other") }))
         })
       });
     }
@@ -3773,10 +3782,10 @@ function agentRecommendations(store2, range, lang, env2) {
       const period = rows.reduce((n, r) => n + r.saving, 0);
       const allTok = rows.reduce((n, r) => n + r.total, 0);
       const saving = { period, days, basis: "range", costShare: rows.reduce((n, r) => n + r.share * r.total, 0) / allTok };
-      const facts = (r) => T.model.facts(r.top, r.a.runs, Math.round(r.total / r.a.runs), r.mix);
+      const facts2 = (r) => T.model.facts(r.top, r.a.runs, Math.round(r.total / r.a.runs), r.mix);
       const launched = (r) => [...r.a.launch.entries()].sort((x, y) => y[1] - x[1]).map(([m, n]) => `${m} \xD7${n}`).join(", ");
       const items = rows.map((r) => {
-        const why = T.model.why(facts(r), r.share, r.saving);
+        const why = T.model.why(facts2(r), r.share, r.saving);
         if (r.file) return agentModelItem(lang, { name: r.type, file: r.file, model: "sonnet", why });
         if (r.a.builtIn) {
           return instructionNoteItem(lang, {
@@ -3795,12 +3804,12 @@ function agentRecommendations(store2, range, lang, env2) {
         severity: period >= 2e7 ? "high" : period >= 2e6 ? "warn" : "info",
         title: rows.length === 1 ? T.model.titleOne(rows[0].type, rows[0].top) : T.model.titleMany(rows.length),
         detail: T.model.detail(Math.round((1 - SONNET_PRICE / 4) * 100)),
-        evidence: rows.map((r) => `${r.type}: ${facts(r)}`),
+        evidence: rows.map((r) => `${r.type}: ${facts2(r)}`),
         estSavingTokens: period,
         pages: ["subagents"],
         scope: "range",
         saving,
-        targets: rows.map((r) => ({ key: r.type, label: r.type, kind: "agent", note: `${facts(r)} \xB7 ${T.model.where(r.file, r.a.builtIn, r.type.includes(":"))}` })),
+        targets: rows.map((r) => ({ key: r.type, label: r.type, kind: "agent", note: `${facts2(r)} \xB7 ${T.model.where(r.file, r.a.builtIn, r.type.includes(":"))}` })),
         prompts: buildPrompts({
           lang,
           summary: T.model.summary(rows.length),
@@ -3880,20 +3889,20 @@ function agentRecommendations(store2, range, lang, env2) {
         const t = sessionTitle(store2.mainOf(sid));
         return t ? TT.quote(t) : sid.slice(0, 8);
       };
-      const facts = (f) => T.nest.facts(f.total, f.burst, f.depth, ctx.projectOfSession.get(f.sid) ?? "", localDate(f.at));
+      const facts2 = (f) => T.nest.facts(f.total, f.burst, f.depth, ctx.projectOfSession.get(f.sid) ?? "", localDate(f.at));
       out.push({
         id: stableId("agent-nesting", top.map((f) => f.sid)),
         severity: flagged.some((f) => f.burst >= BURST_N * 2 || f.depth > DEEP_DEPTH) ? "warn" : "info",
         title: T.nest.title(flagged.length),
         detail: T.nest.detail(BURST_N, Math.round(BURST_WINDOW_MS / 6e4), DEEP_DEPTH),
-        evidence: top.map((f) => `${name(f.sid)}: ${facts(f)}`),
+        evidence: top.map((f) => `${name(f.sid)}: ${facts2(f)}`),
         pages: ["subagents"],
         scope: "range",
-        targets: top.map((f) => ({ key: f.sid, label: sessionTitle(store2.mainOf(f.sid)) ?? f.sid.slice(0, 8), kind: "session", note: facts(f) })),
+        targets: top.map((f) => ({ key: f.sid, label: sessionTitle(store2.mainOf(f.sid)) ?? f.sid.slice(0, 8), kind: "session", note: facts2(f) })),
         prompts: buildPrompts({
           lang,
           summary: T.nest.summary(flagged.length),
-          items: top.map((f) => reviewItem({ name: name(f.sid), action: T.nest.action(name(f.sid)), why: T.nest.why(facts(f), f.sid) }))
+          items: top.map((f) => reviewItem({ name: name(f.sid), action: T.nest.action(name(f.sid)), why: T.nest.why(facts2(f), f.sid) }))
         })
       });
     }
@@ -3921,20 +3930,20 @@ function agentRecommendations(store2, range, lang, env2) {
     }
     const bad = [...by.entries()].filter(([, a]) => a.known >= FAIL_MIN_KNOWN && a.error + a.stopped >= FAIL_MIN_BAD && a.error + a.stopped >= a.known * FAIL_MIN_SHARE).sort((x, y) => y[1].error + y[1].stopped - (x[1].error + x[1].stopped) || x[0].localeCompare(y[0]));
     if (bad.length) {
-      const facts = (a) => T.fail.facts(a.known, a.error, a.stopped);
+      const facts2 = (a) => T.fail.facts(a.known, a.error, a.stopped);
       out.push({
         id: stableId("agent-failing", bad.map(([t]) => t)),
         severity: bad.some(([, a]) => a.error + a.stopped >= a.known * 0.5) ? "warn" : "info",
         title: bad.length === 1 ? T.fail.titleOne(bad[0][0], (bad[0][1].error + bad[0][1].stopped) / bad[0][1].known) : T.fail.titleMany(bad.length),
         detail: T.fail.detail,
-        evidence: bad.map(([t, a]) => `${t}: ${facts(a)}`),
+        evidence: bad.map(([t, a]) => `${t}: ${facts2(a)}`),
         pages: ["subagents"],
         scope: "range",
-        targets: bad.map(([t, a]) => ({ key: t, label: t, kind: "agent", note: facts(a) })),
+        targets: bad.map(([t, a]) => ({ key: t, label: t, kind: "agent", note: facts2(a) })),
         prompts: buildPrompts({
           lang,
           summary: T.fail.summary(bad.length),
-          items: bad.map(([t, a]) => reviewItem({ name: t, action: T.fail.action(t), why: T.fail.why(facts(a), a.error >= a.stopped) }))
+          items: bad.map(([t, a]) => reviewItem({ name: t, action: T.fail.action(t), why: T.fail.why(facts2(a), a.error >= a.stopped) }))
         })
       });
     }
@@ -4215,13 +4224,13 @@ function mcpRecommendations(store2, range, lang, env2, covered) {
       const failing = !!f && bad >= FAIL_MIN_SESSIONS && bad >= total * FAIL_MIN_SHARE2;
       const erroring = !!e && e.calls >= ERR_MIN_CALLS && e.err >= e.calls * ERR_MIN_SHARE;
       if (!failing && !erroring) continue;
-      const facts = [
+      const facts2 = [
         failing && f.failed ? T.mcpFailing.failed(f.failed, total, f.err) : "",
         failing && f.auth ? T.mcpFailing.auth(f.auth) : "",
         erroring ? T.mcpFailing.errors(e.err, e.calls) : ""
       ].filter(Boolean).join("; ");
       const share = Math.max(failing ? bad / Math.max(1, total) : 0, erroring ? e.err / e.calls : 0);
-      rows.push({ key, label: labelOf(key, disp.get(key)), facts, auth: failing && f.auth >= f.failed, share });
+      rows.push({ key, label: labelOf(key, disp.get(key)), facts: facts2, auth: failing && f.auth >= f.failed, share });
     }
     if (rows.length) {
       rows.sort((a, b) => b.share - a.share || a.label.localeCompare(b.label));
@@ -4377,6 +4386,7 @@ function usedInBucket(b, plugin) {
   const pre = plugin + ":";
   for (const k of Object.keys(b.skills)) if (k.startsWith(pre)) return true;
   for (const k of Object.keys(b.skillLoads)) if (k.startsWith(pre)) return true;
+  for (const k of Object.keys(b.commandRuns ?? {})) if (k.startsWith(pre)) return true;
   for (const k of Object.keys(b.mcpServers)) if (isPluginMcp(k, plugin)) return true;
   const tp = `mcp__plugin_${plugin}_`;
   for (const [k, a] of Object.entries(b.tools)) if (k.startsWith(tp) && a.calls > 0) return true;
@@ -5519,7 +5529,7 @@ async function scanFile(projectsDir, file, prev, opts, onEvent) {
   s.mtimeMs = st.mtimeMs;
   return { summary: s, changed: true, resumed, bytes: s.offset - start };
 }
-var RECENT_REQ, MAX_PENDING, MAX_TOOLNAMES, BIG_RESULT, MAX_BIG, REBUILD_MIN_CTX, REBUILD_SHARE, IDLE_GAP_MS, IDLE_LONG_MS, CTX_HI, SIMPLE_MAX_REQS, SIMPLE_MAX_OUT, LABELS, ENV_TYPES, PROJECTS_MARK, textOf, ERROR_KINDS, MAX_TASK_ENDS, FileScanner;
+var COMMAND_RE, RECENT_REQ, MAX_PENDING, MAX_TOOLNAMES, BIG_RESULT, MAX_BIG, REBUILD_MIN_CTX, REBUILD_SHARE, IDLE_GAP_MS, IDLE_LONG_MS, CTX_HI, SIMPLE_MAX_REQS, SIMPLE_MAX_OUT, LABELS, ENV_TYPES, PROJECTS_MARK, textOf, ERROR_KINDS, MAX_TASK_ENDS, FileScanner;
 var init_scanner = __esm({
   "server/scanner.ts"() {
     "use strict";
@@ -5527,6 +5537,7 @@ var init_scanner = __esm({
     init_types();
     init_util();
     init_i18n();
+    COMMAND_RE = /^\s*<command-name>\/([A-Za-z0-9_.:-]{1,120})<\/command-name>/;
     RECENT_REQ = 64;
     MAX_PENDING = 300;
     MAX_TOOLNAMES = 400;
@@ -5807,6 +5818,14 @@ var init_scanner = __esm({
         this.meta(d);
         const content = msg.content;
         const sidechain = d.isSidechain === true && this.isMain;
+        if (d.type === "user" && !d.isMeta && typeof content === "string") {
+          const m = COMMAND_RE.exec(content);
+          if (m) {
+            const { b } = this.day(ts || Date.now());
+            const runs = b.commandRuns ??= {};
+            runs[m[1]] = (runs[m[1]] ?? 0) + 1;
+          }
+        }
         let hasResult = false;
         if (Array.isArray(content)) {
           for (const blk of content) {
@@ -6476,20 +6495,20 @@ function sessionRecommendations(store2, range, lang, env2, o = {}) {
       rows.sort((a, b) => b.n - a.n || a.s.sessionId.localeCompare(b.s.sessionId));
       const withPre = rows.filter((r) => r.pre > 0);
       const avgPre = withPre.length ? Math.round(withPre.reduce((n, r) => n + r.pre, 0) / withPre.reduce((n, r) => n + r.n, 0)) : 0;
-      const facts = (r) => T.compact.facts(r.n, r.pre ? Math.round(r.pre / r.n) : 0);
+      const facts2 = (r) => T.compact.facts(r.n, r.pre ? Math.round(r.pre / r.n) : 0);
       out.push({
         id: stableId("auto-compactions", rows.slice(0, MAX_ITEMS).map((r) => r.s.sessionId)),
         severity: total >= 10 ? "warn" : "info",
         title: one ? T.compact.titleOne(total) : T.compact.title(total, rows.length),
         detail: T.compact.detail,
         evidence: [
-          ...one ? [] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts(r)}`),
+          ...one ? [] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts2(r)}`),
           ...avgPre ? [T.compact.avg(avgPre)] : [],
           ...env2.autoCompactPct ? [T.compact.pctEnv(env2.autoCompactPct)] : []
         ],
         pages: ["sessions"],
         scope: "range",
-        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts(r))),
+        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts2(r))),
         prompts: buildPrompts({
           lang,
           summary: one ? T.compact.summaryOne(total) : T.compact.summary(total, rows.length),
@@ -6516,7 +6535,7 @@ function sessionRecommendations(store2, range, lang, env2, o = {}) {
       rows.sort((a, b) => b.save - a.save || a.s.sessionId.localeCompare(b.s.sessionId));
       const n60 = rows.reduce((a, r) => a + r.n60, 0);
       const write = rows.reduce((a, r) => a + r.write, 0);
-      const facts = (r) => T.idle.facts(r.n, r.n60, r.write);
+      const facts2 = (r) => T.idle.facts(r.n, r.n60, r.write);
       out.push({
         id: stableId("idle-rebuilds", rows.slice(0, MAX_ITEMS).map((r) => r.s.sessionId)),
         severity: period >= 2e7 ? "high" : period >= 2e6 ? "warn" : "info",
@@ -6524,14 +6543,14 @@ function sessionRecommendations(store2, range, lang, env2, o = {}) {
         detail: T.idle.detail,
         evidence: [
           T.idle.total(n, n60, write),
-          ...one ? [] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts(r)}`)
+          ...one ? [] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts2(r)}`)
         ],
         fix: T.idle.fix,
         estSavingTokens: period,
         pages: ["sessions"],
         scope: "range",
         saving: { period, days, basis: "range" },
-        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts(r)))
+        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts2(r)))
       });
     }
   }
@@ -6549,17 +6568,17 @@ function sessionRecommendations(store2, range, lang, env2, o = {}) {
     }
     if (rows.length >= th.hiSessions) {
       rows.sort((a, b) => b.hi - a.hi || a.s.sessionId.localeCompare(b.s.sessionId));
-      const facts = (r) => T.full.facts(r.share, r.hi, r.limit, r.compactions);
+      const facts2 = (r) => T.full.facts(r.share, r.hi, r.limit, r.compactions);
       out.push({
         id: stableId("context-full", rows.slice(0, MAX_ITEMS).map((r) => r.s.sessionId)),
         severity: rows.length >= 5 ? "warn" : "info",
         title: one ? T.full.titleOne(rows[0].share) : T.full.title(rows.length),
         detail: T.full.detail,
-        evidence: one ? [facts(rows[0])] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts(r)}`),
+        evidence: one ? [facts2(rows[0])] : rows.slice(0, MAX_ITEMS).map((r) => `${where(r.s)}: ${facts2(r)}`),
         fix: T.full.fix,
         pages: ["sessions"],
         scope: "range",
-        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts(r)))
+        targets: one ? void 0 : rows.slice(0, MAX_ITEMS).map((r) => sessionTarget(r.s, facts2(r)))
       });
     }
   }
@@ -6625,17 +6644,17 @@ function sessionRecommendations(store2, range, lang, env2, o = {}) {
       const list = [...groups.values()].sort((a, b) => b.tok - a.tok || a.project.localeCompare(b.project));
       const runs = list.reduce((n, g) => n + g.runs, 0);
       const topModel = (g) => [...g.models.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "\u2014";
-      const facts = (g) => T.auto.facts(g.runs, g.tok, all ? g.tok / all : 0, topModel(g), localDate(g.last));
+      const facts2 = (g) => T.auto.facts(g.runs, g.tok, all ? g.tok / all : 0, topModel(g), localDate(g.last));
       out.push({
         id: stableId("automated-sessions", list.slice(0, MAX_ITEMS).map((g) => `${g.project}|${g.via}`)),
         severity: share >= 0.3 ? "warn" : "info",
         title: T.auto.title(runs, share),
         detail: T.auto.detail,
-        evidence: list.slice(0, MAX_ITEMS).map((g) => `${g.project} \xB7 ${g.via}: ${facts(g)}`),
+        evidence: list.slice(0, MAX_ITEMS).map((g) => `${g.project} \xB7 ${g.via}: ${facts2(g)}`),
         fix: T.auto.fix,
         pages: ["sessions"],
         scope: "range",
-        targets: list.slice(0, MAX_ITEMS).map((g) => ({ key: `${g.project}|${g.via}`, label: `${g.project} \xB7 ${g.via}`, kind: "other", note: facts(g) }))
+        targets: list.slice(0, MAX_ITEMS).map((g) => ({ key: `${g.project}|${g.via}`, label: `${g.project} \xB7 ${g.via}`, kind: "other", note: facts2(g) }))
       });
     }
   }
@@ -9331,10 +9350,529 @@ var init_changes = __esm({
   }
 });
 
-// server/terminal.ts
-import { execFile as execFile2, execFileSync } from "node:child_process";
+// server/skills.ts
+import { createHash } from "node:crypto";
 import fs13 from "node:fs";
 import path14 from "node:path";
+function parseFrontmatter(text) {
+  const t = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const m = /^---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(t);
+  if (!m) return { fm: {}, body: t };
+  const fm = {};
+  let key = null;
+  for (const ln of m[1].split("\n")) {
+    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(ln);
+    if (kv) {
+      key = kv[1];
+      fm[key] = /^[|>][+-]?$/.test(kv[2].trim()) ? "" : kv[2].trim();
+    } else if (key && /^\s+\S/.test(ln)) {
+      fm[key] = fm[key] ? `${fm[key]} ${ln.trim()}` : ln.trim();
+    }
+  }
+  for (const k of Object.keys(fm)) {
+    const v = fm[k];
+    if (v.length >= 2 && (v[0] === '"' && v.endsWith('"') || v[0] === "'" && v.endsWith("'"))) fm[k] = v.slice(1, -1);
+  }
+  return { fm, body: t.slice(m[0].length) };
+}
+function listFiles(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    let ents;
+    try {
+      ents = fs13.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    ents.sort((a, b) => a.name === "SKILL.md" ? -1 : b.name === "SKILL.md" ? 1 : a.name.localeCompare(b.name));
+    for (const e of ents) {
+      if (out.length >= MAX_FILES) return;
+      if (SKIP_DIRS.has(e.name) || e.name === ".DS_Store") continue;
+      const abs = path14.join(d, e.name);
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(abs, r);
+      else if (e.isFile()) {
+        let bytes = 0;
+        try {
+          bytes = fs13.statSync(abs).size;
+        } catch {
+        }
+        out.push({ rel: r, bytes });
+      }
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+function readFolder(dir) {
+  const file = path14.join(dir, "SKILL.md");
+  let st;
+  try {
+    st = fs13.statSync(file);
+  } catch {
+    return null;
+  }
+  if (!st.isFile()) return null;
+  const key = `${st.mtimeMs}:${st.size}`;
+  const hit = folderCache.get(dir);
+  if (hit && hit.key === key) return hit.v;
+  const text = readText(file) ?? "";
+  const { fm } = parseFrontmatter(text);
+  const files = listFiles(dir);
+  let refText = text;
+  for (const f of files) {
+    if (f.rel === "SKILL.md" || !f.rel.endsWith(".md") || refText.length + f.bytes > MAX_REF_TEXT) continue;
+    refText += "\n" + (readText(path14.join(dir, f.rel)) ?? "");
+  }
+  const v = { fm, text, tokens: refTokens(refText), files, bytes: st.size, mtime: st.mtimeMs, hash: createHash("sha1").update(text).digest("hex") };
+  folderCache.set(dir, { key, v });
+  return v;
+}
+function def(id, name, qualified, source, dir, f) {
+  return {
+    id,
+    name,
+    qualified,
+    source,
+    dir,
+    description: f.fm.description ?? "",
+    frontmatter: f.fm,
+    files: f.files,
+    bodyBytes: f.bytes,
+    tokensApprox: Math.round(f.text.length / 3.6),
+    refsOut: []
+  };
+}
+function normalizeRemote(url) {
+  let u = url.trim().replace(/\.git\/?$/, "").replace(/\/+$/, "");
+  u = u.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  u = u.replace(/^[^@/]+@/, "");
+  u = u.replace(/^([^/:]+):(\d+)\//, "$1/").replace(/^([^/:]+):/, "$1/");
+  const i = u.indexOf("/");
+  return i < 0 ? u.toLowerCase() : u.slice(0, i).toLowerCase() + u.slice(i);
+}
+function gitConfigOf(dir) {
+  const dotGit = path14.join(dir, ".git");
+  if (isDir(dotGit)) return readText(path14.join(dotGit, "config"));
+  const link = readText(dotGit);
+  const m = link && /^gitdir:\s*(.+)$/m.exec(link);
+  if (!m) return null;
+  const gitdir = path14.resolve(dir, m[1].trim());
+  const common = readText(path14.join(gitdir, "commondir"));
+  return readText(path14.join(common ? path14.resolve(gitdir, common.trim()) : gitdir, "config"));
+}
+function familyOf(dir) {
+  const cfg = gitConfigOf(dir);
+  if (cfg) {
+    const sec = /\[remote "origin"\]([\s\S]*?)(?=\n\[|$)/.exec(cfg);
+    const url = sec && /^\s*url\s*=\s*(.+)$/m.exec(sec[1]);
+    if (url) return normalizeRemote(url[1]);
+  }
+  return path14.basename(dir);
+}
+function gitRootOf(dir) {
+  const r = projectRoots(dir);
+  return r[r.length - 1];
+}
+function projectRoots(dir) {
+  const out = [dir];
+  let d = dir;
+  for (let i = 0; i < 12; i++) {
+    if (fs13.existsSync(path14.join(d, ".git"))) return out;
+    const up = path14.dirname(d);
+    if (up === d) break;
+    d = up;
+    out.push(d);
+  }
+  return [dir];
+}
+function refIndex(all) {
+  const byQualified = /* @__PURE__ */ new Map();
+  const byName = /* @__PURE__ */ new Map();
+  for (const s of all) {
+    if (s.qualified.includes(":")) byQualified.set(s.qualified, s);
+    const l = byName.get(s.name);
+    if (l) l.push(s);
+    else byName.set(s.name, [s]);
+  }
+  return { byQualified, byName };
+}
+function refTokens(text) {
+  const tokens = /* @__PURE__ */ new Set();
+  for (const re of REF_RES) for (const m of text.matchAll(re)) tokens.add(m[1].replace(/[.]+$/, ""));
+  return [...tokens];
+}
+function resolveRefs(tokens, self, idx) {
+  const ids = /* @__PURE__ */ new Set();
+  const unresolved = /* @__PURE__ */ new Set();
+  for (const tok of tokens) {
+    if (tok.includes(":")) {
+      const s = idx.byQualified.get(tok);
+      if (s && s.id !== self.id) ids.add(s.id);
+      continue;
+    }
+    const cands = (idx.byName.get(tok) ?? []).filter((s) => s.id !== self.id && (s.source.kind !== "synced" || self.source.kind === "synced"));
+    if (!cands.length) continue;
+    if (tok === self.name && !cands.some((c) => c.source.group === self.source.group)) {
+      continue;
+    }
+    const pick = cands.filter((c) => c.source.group === self.source.group);
+    const ownPick = cands.filter((c) => c.source.kind === "own");
+    const hit = pick.length === 1 ? pick[0] : pick.length ? null : ownPick.length === 1 ? ownPick[0] : ownPick.length ? null : cands.length === 1 ? cands[0] : null;
+    if (hit) ids.add(hit.id);
+    else unresolved.add(tok);
+  }
+  return { ids: [...ids].sort(), unresolved: [...unresolved].sort() };
+}
+function projectEnabled(projectPath, key) {
+  if (!projectPath) return false;
+  for (const f of ["settings.json", "settings.local.json"]) {
+    const t = readText(path14.join(projectPath, ".claude", f));
+    if (!t) continue;
+    try {
+      if (JSON.parse(t)?.enabledPlugins?.[key] === true) return true;
+    } catch {
+    }
+  }
+  return false;
+}
+function scanSkills(env2) {
+  const out = [];
+  const tokens = /* @__PURE__ */ new Map();
+  const add = (d, f) => {
+    out.push(d);
+    tokens.set(d.id, f.tokens);
+  };
+  const ownDir = path14.join(env2.claudeDir, "skills");
+  for (const name of subdirs(ownDir)) {
+    if (name === "synced") continue;
+    const dir = path14.join(ownDir, name);
+    const f = readFolder(dir);
+    if (f) add(def(`own:${name}`, name, name, { kind: "own", group: "own", label: "own" }, dir, f), f);
+  }
+  const synced = /* @__PURE__ */ new Map();
+  const syncedDir = path14.join(ownDir, "synced");
+  for (const bucket of subdirs(syncedDir)) {
+    for (const name of subdirs(path14.join(syncedDir, bucket))) {
+      const dir = path14.join(syncedDir, bucket, name);
+      const f = readFolder(dir);
+      const prev = synced.get(name);
+      if (f && (!prev || f.mtime > prev.f.mtime)) synced.set(name, { dir, f });
+    }
+  }
+  for (const [name, { dir, f }] of [...synced].sort((a, b) => a[0].localeCompare(b[0]))) {
+    add(def(`synced:${name}`, name, `anthropic-skills:${name}`, { kind: "synced", group: "synced", label: "claude.ai" }, dir, f), f);
+  }
+  let installed = {};
+  try {
+    const j = JSON.parse(readText(path14.join(env2.claudeDir, "plugins", "installed_plugins.json")) ?? "{}");
+    installed = j?.plugins && typeof j.plugins === "object" ? j.plugins : {};
+  } catch {
+  }
+  for (const key of Object.keys(installed).sort()) {
+    const recs = (Array.isArray(installed[key]) ? installed[key] : []).filter((r) => r && typeof r.installPath === "string");
+    if (!recs.length) continue;
+    const at = key.lastIndexOf("@");
+    const plugin = at > 0 ? key.slice(0, at) : key;
+    const marketplace = at > 0 ? key.slice(at + 1) : "";
+    const time2 = (r) => Date.parse(r.lastUpdated ?? r.installedAt ?? "") || 0;
+    const primary = recs.find((r) => r.scope === "user") ?? [...recs].sort((a, b) => time2(b) - time2(a))[0];
+    const enabled = env2.userEnabledPlugins[key] === true || recs.some((r) => r.scope !== "user" && projectEnabled(r.projectPath, key));
+    const installs = recs.map((r) => r.projectPath ? { scope: r.scope ?? "user", projectPath: r.projectPath } : { scope: r.scope ?? "user" });
+    const skillsDir = path14.join(primary.installPath, "skills");
+    for (const name of subdirs(skillsDir)) {
+      const dir = path14.join(skillsDir, name);
+      const f = readFolder(dir);
+      if (!f) continue;
+      const source = { kind: "plugin", group: `plugin:${plugin}`, label: plugin, plugin, marketplace, enabled, installs };
+      add(def(`plugin:${key}:${name}`, name, `${plugin}:${name}`, source, dir, f), f);
+    }
+  }
+  const claudeReal = (() => {
+    try {
+      return fs13.realpathSync(env2.claudeDir);
+    } catch {
+      return env2.claudeDir;
+    }
+  })();
+  const roots = /* @__PURE__ */ new Set();
+  for (const d of env2.projectDirs) {
+    if (!d || !isDir(d)) continue;
+    for (const r of projectRoots(d)) roots.add(r);
+  }
+  const groups = /* @__PURE__ */ new Map();
+  for (const root of [...roots].sort()) {
+    const base = path14.join(root, ".claude");
+    let real = base;
+    try {
+      real = fs13.realpathSync(base);
+    } catch {
+      continue;
+    }
+    if (real === claudeReal) continue;
+    const skillsDir = path14.join(base, "skills");
+    const names3 = subdirs(skillsDir);
+    if (!names3.length) continue;
+    const family = familyOf(root);
+    for (const name of names3) {
+      const dir = path14.join(skillsDir, name);
+      const f = readFolder(dir);
+      if (!f) continue;
+      const k = `${family}${name}`;
+      let g = groups.get(k);
+      if (!g) groups.set(k, g = { family, name, copies: [] });
+      if (!g.copies.some((c) => c.dir === dir)) g.copies.push({ dir, project: path14.basename(root), f });
+    }
+  }
+  for (const g of [...groups.values()].sort((a, b) => (a.family + a.name).localeCompare(b.family + b.name))) {
+    const primary = [...g.copies].sort((a, b) => b.f.mtime - a.f.mtime)[0];
+    const label = g.family.split("/").pop() || g.family;
+    const source = {
+      kind: "project",
+      group: `project:${g.family}`,
+      label,
+      family: g.family,
+      projects: [...new Set(g.copies.map((c) => c.project))]
+    };
+    const d = def(`project:${g.family}:${g.name}`, g.name, g.name, source, primary.dir, primary.f);
+    if (g.copies.length > 1) {
+      d.copies = g.copies.map((c) => ({ dir: c.dir, project: c.project }));
+      d.variants = new Set(g.copies.map((c) => c.f.hash)).size;
+    }
+    add(d, primary.f);
+  }
+  const idx = refIndex(out);
+  for (const s of out) {
+    const r = resolveRefs(tokens.get(s.id) ?? [], s, idx);
+    s.refsOut = r.ids;
+    if (r.unresolved.length) s.unresolvedRefs = r.unresolved;
+    const same = idx.byName.get(s.name).filter((o) => o.id !== s.id).map((o) => o.id);
+    if (same.length) s.duplicateOf = same;
+  }
+  return out;
+}
+function projectDirsOf(store2) {
+  const dirs = /* @__PURE__ */ new Set();
+  for (const s of store2.files.values()) if (!s.agentId && s.cwd) dirs.add(s.cwd);
+  return [...dirs].filter(isDir);
+}
+function skillInventory(store2, now = Date.now()) {
+  const key = String(store2.files.size);
+  if (memo2 && memo2.key === key && now - memo2.at < TTL_MS) return memo2.v;
+  const v = scanSkills({ claudeDir: CLAUDE_DIR, projectDirs: projectDirsOf(store2), userEnabledPlugins: readSettings().enabledPlugins });
+  memo2 = { at: now, key, v };
+  return v;
+}
+var MAX_FILES, MAX_REF_TEXT, SKIP_DIRS, isDir, readText, subdirs, folderCache, TOKEN, REF_RES, memo2, TTL_MS;
+var init_skills = __esm({
+  "server/skills.ts"() {
+    "use strict";
+    init_config();
+    MAX_FILES = 200;
+    MAX_REF_TEXT = 1024 * 1024;
+    SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git"]);
+    isDir = (p) => {
+      try {
+        return fs13.statSync(p).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+    readText = (p) => {
+      try {
+        return fs13.readFileSync(p, "utf8");
+      } catch {
+        return null;
+      }
+    };
+    subdirs = (p) => {
+      try {
+        return fs13.readdirSync(p, { withFileTypes: true }).filter((d) => (d.isDirectory() || d.isSymbolicLink()) && !d.name.startsWith(".") && isDir(path14.join(p, d.name))).map((d) => d.name).sort();
+      } catch {
+        return [];
+      }
+    };
+    folderCache = /* @__PURE__ */ new Map();
+    TOKEN = /[A-Za-z0-9][\w.-]*(?::[A-Za-z0-9][\w.-]*)?/.source;
+    REF_RES = [
+      new RegExp("`/?(" + TOKEN + ")`", "g"),
+      new RegExp("(?<![\\w.~/-])/(" + TOKEN + ")(?![\\w/-])", "g"),
+      new RegExp("(?<![\\w./-])([A-Za-z0-9][\\w.-]*:[A-Za-z0-9][\\w.-]*)(?![\\w:/-])", "g")
+    ];
+    memo2 = null;
+    TTL_MS = 3e4;
+  }
+});
+
+// server/skills-api.ts
+import fs14 from "node:fs";
+import path15 from "node:path";
+function dayTs2(date, lastTs) {
+  const [y, m, d] = date.split("-").map(Number);
+  const start = new Date(y, m - 1, d).getTime();
+  return Math.max(start, Math.min(lastTs || start, new Date(y, m - 1, d + 1).getTime() - 1));
+}
+function resolver(inv) {
+  const byQualified = /* @__PURE__ */ new Map();
+  for (const s of inv) {
+    const l = byQualified.get(s.qualified);
+    if (l) l.push(s);
+    else byQualified.set(s.qualified, [s]);
+  }
+  const familyMemo = /* @__PURE__ */ new Map();
+  const familyOfCwd = (cwd) => {
+    let f = familyMemo.get(cwd);
+    if (f === void 0) familyMemo.set(cwd, f = familyOf(gitRootOf(cwd)));
+    return f;
+  };
+  const rootOf = (dir) => path15.dirname(path15.dirname(path15.dirname(dir)));
+  const inside2 = (cwd, s) => [s.dir, ...(s.copies ?? []).map((c) => c.dir)].some((d) => {
+    const r = rootOf(d);
+    return cwd === r || cwd.startsWith(r + path15.sep);
+  });
+  return (name, cwd) => {
+    const cands = byQualified.get(name);
+    if (!cands?.length) return null;
+    if (cands.length === 1) return cands[0].id;
+    const own = cands.find((c) => c.source.kind === "own");
+    if (own) return own.id;
+    if (cwd) {
+      const here = cands.filter((c) => inside2(cwd, c));
+      if (here.length === 1) return here[0].id;
+      const fam = familyOfCwd(cwd);
+      const same = cands.filter((c) => c.source.family === fam);
+      if (same.length === 1) return same[0].id;
+    }
+    return "ambiguous";
+  };
+}
+function join(store2, range, inv) {
+  const key = `${range.from}:${range.to}`;
+  if (memo3 && memo3.store === store2 && memo3.version === store2.version && memo3.key === key && memo3.inv === inv) return memo3.v;
+  const resolve = resolver(inv);
+  const usage = /* @__PURE__ */ new Map();
+  const perSession = /* @__PURE__ */ new Map();
+  const unattributed = {};
+  const get = (id) => {
+    let u = usage.get(id);
+    if (!u) usage.set(id, u = { uses: 0, sessions: /* @__PURE__ */ new Set(), last: 0, byDay: /* @__PURE__ */ new Map() });
+    return u;
+  };
+  for (const s of store2.files.values()) {
+    for (const [date, b] of Object.entries(s.days)) {
+      const inRange2 = date >= range.from && date <= range.to;
+      const names3 = [...Object.entries(b.skillLoads), ...Object.entries(b.commandRuns ?? {})];
+      for (const [name, n] of names3) {
+        if (n <= 0) continue;
+        const id = resolve(name, s.cwd);
+        if (id === null) continue;
+        if (id === "ambiguous") {
+          if (inRange2) unattributed[name] = (unattributed[name] ?? 0) + n;
+          continue;
+        }
+        const u = get(id);
+        u.last = Math.max(u.last, dayTs2(date, s.lastTs));
+        if (!inRange2) continue;
+        u.uses += n;
+        u.sessions.add(s.sessionId);
+        u.byDay.set(date, (u.byDay.get(date) ?? 0) + n);
+        let set = perSession.get(s.sessionId);
+        if (!set) perSession.set(s.sessionId, set = /* @__PURE__ */ new Set());
+        set.add(id);
+      }
+    }
+  }
+  const pairs = /* @__PURE__ */ new Map();
+  for (const set of perSession.values()) {
+    const ids = [...set].sort();
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const k = `${ids[i]}${ids[j]}`;
+      pairs.set(k, (pairs.get(k) ?? 0) + 1);
+    }
+  }
+  const co = [];
+  for (const [k, n] of pairs) if (n >= 2) {
+    const [a, b] = k.split("");
+    co.push([a, b, n]);
+  }
+  co.sort((x, y) => y[2] - x[2] || x[0].localeCompare(y[0]) || x[1].localeCompare(y[1]));
+  const v = { usage, co, unattributed };
+  memo3 = { store: store2, version: store2.version, key, inv, v };
+  return v;
+}
+function refsInOf(inv) {
+  const m = /* @__PURE__ */ new Map();
+  for (const s of inv) for (const r of s.refsOut) {
+    const l = m.get(r);
+    if (l) l.push(s.id);
+    else m.set(r, [s.id]);
+  }
+  for (const l of m.values()) l.sort();
+  return m;
+}
+function skillsReport(store2, range, inv = skillInventory(store2)) {
+  const j = join(store2, range, inv);
+  const refsIn = refsInOf(inv);
+  const skills = inv.map(({ files, ...s }) => ({ ...s, ...facts(j.usage.get(s.id)), refsIn: refsIn.get(s.id) ?? [], fileCount: files.length }));
+  return { skills, co: j.co, unattributedRuns: j.unattributed, scannedAt: Date.now() };
+}
+function resolveSkillPath(def2, rel = "SKILL.md") {
+  if (!rel || path15.isAbsolute(rel) || rel.includes("\0") || rel.split(/[\\/]/).includes("..")) return null;
+  if (rel !== "SKILL.md" && !def2.files.some((f) => f.rel === rel)) return null;
+  try {
+    const root = fs14.realpathSync(def2.dir);
+    const real = fs14.realpathSync(path15.join(def2.dir, rel));
+    if (!real.startsWith(root + path15.sep)) return null;
+    if (!fs14.statSync(real).isFile()) return null;
+    return path15.join(def2.dir, rel);
+  } catch {
+    return null;
+  }
+}
+function readLimited(file) {
+  const fd = fs14.openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(MAX_TEXT + 1);
+    const n = fs14.readSync(fd, buf, 0, MAX_TEXT + 1, 0);
+    const head = buf.subarray(0, Math.min(n, 8192));
+    if (head.includes(0)) return { text: "", truncated: false, binary: true };
+    return { text: buf.subarray(0, Math.min(n, MAX_TEXT)).toString("utf8"), truncated: n > MAX_TEXT, binary: false };
+  } finally {
+    fs14.closeSync(fd);
+  }
+}
+function skillDetail(store2, id, range, inv = skillInventory(store2)) {
+  const def2 = inv.find((s) => s.id === id);
+  if (!def2) return null;
+  const u = join(store2, range, inv).usage.get(id);
+  const file = resolveSkillPath(def2);
+  const r = file ? readLimited(file) : { text: "", truncated: false, binary: false };
+  const series = [...u?.byDay ?? []].sort((a, b) => a[0].localeCompare(b[0])).map(([date, uses]) => ({ date, uses }));
+  return { ...def2, ...facts(u), refsIn: refsInOf(inv).get(id) ?? [], body: r.binary ? "" : r.text, truncated: r.truncated, series };
+}
+function skillFile(store2, id, rel, inv = skillInventory(store2)) {
+  const def2 = inv.find((s) => s.id === id);
+  const file = def2 && resolveSkillPath(def2, rel);
+  if (!file) return null;
+  const r = readLimited(file);
+  if (r.binary) return { rel, binary: true };
+  return r.truncated ? { rel, text: r.text, truncated: true } : { rel, text: r.text };
+}
+var MAX_TEXT, memo3, facts;
+var init_skills_api = __esm({
+  "server/skills-api.ts"() {
+    "use strict";
+    init_skills();
+    MAX_TEXT = 256 * 1024;
+    memo3 = null;
+    facts = (u) => ({ uses: u?.uses ?? 0, sessions: u?.sessions.size ?? 0, lastUsed: u?.last || null });
+  }
+});
+
+// server/terminal.ts
+import { execFile as execFile2, execFileSync } from "node:child_process";
+import fs15 from "node:fs";
+import path16 from "node:path";
 function parsePsEnv(out) {
   const env2 = {};
   for (const tok of out.split(/\s+/)) {
@@ -9362,8 +9900,8 @@ function appBundlePath(command) {
   return RE.path.test(p) ? p : null;
 }
 function known(id, bundle, appPath) {
-  const def = APPS[id];
-  return { app: id, name: def.name, bundle: bundle && def.bundles.test(bundle) ? bundle : def.bundle, appPath };
+  const def2 = APPS[id];
+  return { app: id, name: def2.name, bundle: bundle && def2.bundles.test(bundle) ? bundle : def2.bundle, appPath };
 }
 function detectApp(env2, appPath = null) {
   const tp = env2.TERM_PROGRAM ?? "";
@@ -9422,9 +9960,9 @@ function tabScript(app, dev) {
 }
 function planFor(d, choice, tools, platform) {
   const app = choice === "auto" || choice === "off" ? d.app : choice;
-  const def = app && app !== "other" ? APPS[app] : null;
+  const def2 = app && app !== "other" ? APPS[app] : null;
   const mac = platform === "darwin";
-  const bundle = def ? d.bundle && def.bundles.test(d.bundle) ? d.bundle : def.bundle : d.bundle;
+  const bundle = def2 ? d.bundle && def2.bundles.test(d.bundle) ? d.bundle : def2.bundle : d.bundle;
   const activate = !mac || !tools.open ? null : bundle ? { file: "open", args: ["-b", bundle] } : d.appPath && RE.path.test(d.appPath) ? { file: "open", args: ["-a", d.appPath] } : null;
   const steps = [];
   let activateAfter = true;
@@ -9442,7 +9980,7 @@ function planFor(d, choice, tools, platform) {
     steps.push({ file: tools.kitten, args: ["@", "--to", env2.KITTY_LISTEN_ON, "focus-window", "--match", `id:${env2.KITTY_WINDOW_ID}`] });
   }
   return {
-    name: def?.name ?? d.name,
+    name: def2?.name ?? d.name,
     precision: steps.length ? "tab" : activate ? "app" : "none",
     steps,
     activate,
@@ -9498,10 +10036,10 @@ function sh(file, args) {
   }
 }
 function findBin(name, extra = []) {
-  const dirs = [...(process.env.PATH ?? "").split(path14.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path14.join(d, name))]) {
+  const dirs = [...(process.env.PATH ?? "").split(path16.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path16.join(d, name))]) {
     try {
-      fs13.accessSync(f, fs13.constants.X_OK);
+      fs15.accessSync(f, fs15.constants.X_OK);
       return f;
     } catch {
     }
@@ -9513,7 +10051,7 @@ function systemReader(platform = process.platform) {
     env(pid) {
       if (platform === "linux") {
         try {
-          return parseProcEnviron(fs13.readFileSync(`/proc/${pid}/environ`, "utf8"));
+          return parseProcEnviron(fs15.readFileSync(`/proc/${pid}/environ`, "utf8"));
         } catch {
           return {};
         }
@@ -9591,7 +10129,7 @@ var init_terminal = __esm({
       kittyTo: /^(unix:[@/][^\0\s]{1,300}|tcp:(localhost|127\.0\.0\.1):\d{1,5})$/,
       path: /^\/[^\0\n\r]{1,1000}$/
     };
-    appName = (p) => p ? path14.basename(p).replace(/\.app$/, "") : null;
+    appName = (p) => p ? path16.basename(p).replace(/\.app$/, "") : null;
     q = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     defaultRunner2 = (c) => new Promise((resolve) => {
       execFile2(c.file, c.args, { timeout: 5e3, windowsHide: true, env: c.env ? { ...process.env, ...c.env } : process.env }, (err, stdout, stderr) => {
@@ -9683,9 +10221,9 @@ var init_terminal = __esm({
 
 // server/index.ts
 var index_exports = {};
-import fs14 from "node:fs";
+import fs16 from "node:fs";
 import http from "node:http";
-import path15 from "node:path";
+import path17 from "node:path";
 function about() {
   const st = db ? (hookLog.flush(), db.stats()) : null;
   const lim = readLimits();
@@ -9727,16 +10265,16 @@ function json(res, code, body) {
   res.end(s);
 }
 function serveStatic(res, urlPath) {
-  const safe = path15.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  let file = path15.join(DIST_DIR, safe);
-  if (!file.startsWith(DIST_DIR) || !fs14.existsSync(file) || fs14.statSync(file).isDirectory()) file = path15.join(DIST_DIR, "index.html");
-  if (!fs14.existsSync(file)) {
+  const safe = path17.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+  let file = path17.join(DIST_DIR, safe);
+  if (!file.startsWith(DIST_DIR) || !fs16.existsSync(file) || fs16.statSync(file).isDirectory()) file = path17.join(DIST_DIR, "index.html");
+  if (!fs16.existsSync(file)) {
     res.writeHead(404);
     res.end("dist is not built: run pnpm build");
     return;
   }
-  res.writeHead(200, { "content-type": MIME[path15.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
-  fs14.createReadStream(file).pipe(res);
+  res.writeHead(200, { "content-type": MIME[path17.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
+  fs16.createReadStream(file).pipe(res);
 }
 function readBody(req, limit = 2e6) {
   return new Promise((resolve, reject) => {
@@ -9776,6 +10314,7 @@ var init_index = __esm({
     init_session_detail();
     init_replay2();
     init_changes();
+    init_skills_api();
     init_store();
     init_terminal();
     init_titles();
@@ -9895,6 +10434,22 @@ var init_index = __esm({
         }
         if (p === "/api/analytics/overview") return json(res, 200, overview(store, parseRange(url.searchParams)));
         if (p === "/api/analytics/attribution") return json(res, 200, attribution(store, parseRange(url.searchParams), lang));
+        if (p === "/api/skills") return json(res, 200, skillsReport(store, parseRange(url.searchParams)));
+        const sk = /^\/api\/skills\/([^/]{1,600})(\/file)?$/.exec(p);
+        if (sk) {
+          let id;
+          try {
+            id = decodeURIComponent(sk[1]);
+          } catch {
+            return json(res, 400, { error: err.skillNotFound });
+          }
+          if (sk[2]) {
+            const f = skillFile(store, id, url.searchParams.get("rel") ?? "");
+            return f ? json(res, 200, f) : json(res, 404, { error: err.skillNotFound });
+          }
+          const d = skillDetail(store, id, parseRange(url.searchParams));
+          return d ? json(res, 200, d) : json(res, 404, { error: err.skillNotFound });
+        }
         if (p === "/api/analytics/sessions") return json(res, 200, sessions(store, parseRange(url.searchParams), url.searchParams.get("project")));
         const rp = /^\/api\/session\/([^/]+)\/replay$/.exec(p);
         if (rp) {
@@ -9953,7 +10508,7 @@ var init_index = __esm({
     PID_FILE = env("PID_FILE");
     ownsPidFile = () => {
       try {
-        return PID_FILE && JSON.parse(fs14.readFileSync(PID_FILE, "utf8")).pid === process.pid;
+        return PID_FILE && JSON.parse(fs16.readFileSync(PID_FILE, "utf8")).pid === process.pid;
       } catch {
         return false;
       }
@@ -9966,14 +10521,14 @@ var init_index = __esm({
     server.listen(PORT, HOST, () => {
       if (PID_FILE) {
         try {
-          fs14.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+          fs16.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
         } catch (e) {
           console.error(`[clorbit] could not write ${PID_FILE}:`, e.message);
         }
       }
       const lock = env("START_LOCK");
       if (lock) try {
-        fs14.rmSync(lock, { force: true });
+        fs16.rmSync(lock, { force: true });
       } catch {
       }
       console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
@@ -9996,7 +10551,7 @@ var init_index = __esm({
       }
       for (const c of clients.keys()) c.end();
       if (ownsPidFile()) try {
-        fs14.unlinkSync(PID_FILE);
+        fs16.unlinkSync(PID_FILE);
       } catch {
       }
       server.close();

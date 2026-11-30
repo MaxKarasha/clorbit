@@ -155,6 +155,8 @@ export function usageIndex(store: Store): UsageIndex {
       for (const [k, a] of Object.entries(b.plugins)) bump(v.plugin, k, a.last);
       for (const [k, a] of Object.entries(b.skills)) bump(v.skill, k, a.last);
       for (const [k, n] of Object.entries(b.skillLoads)) if (n > 0) bump(v.skill, k, dayTs(date, s));
+      // Slash-command runs; built-ins (`clear`) land here too but never match a skill.
+      for (const [k, n] of Object.entries(b.commandRuns ?? {})) if (n > 0) bump(v.skill, k, dayTs(date, s));
       for (const [k, a] of Object.entries(b.mcpServers)) bump(v.mcp, k, a.last);
       for (const [k, a] of Object.entries(b.tools)) if (a.calls > 0) bump(v.tool, k, a.last || dayTs(date, s));
     }
