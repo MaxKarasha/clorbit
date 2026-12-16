@@ -1,7 +1,7 @@
 // Internal server types: the summary of one .jsonl file, persisted in SQLite.
 import type { T4 } from './util';
 
-export const SUMMARY_VERSION = 11;
+export const SUMMARY_VERSION = 12;
 /**
  * The oldest summary version that is still loaded. Older-but-compatible rows of transcripts that still exist are
  * re-parsed on the next scan; archived ones (transcript gone) are kept as they are, so every field added since
@@ -101,6 +101,9 @@ export interface Carry {
   lastModel?: string | null;
   /** v9+: the open prompt round (see DayBucket.effort). */
   round?: { reqs: number; out: number; tools: number; tok: number; effort: string | null } | null;
+  /** 0.10+: the main chain's last API call and the prompt-cache TTL its writes used (ms; from usage.cache_creation). */
+  cacheTs?: number;
+  cacheTtl?: number;
 }
 
 export interface FileSummary {
@@ -129,6 +132,9 @@ export interface FileSummary {
   firstTs: number;
   lastTs: number;
   lastAssistantTs: number;
+  /** 0.10+: the main chain's latest request was refused by a subscription limit (Claude Code's synthetic
+   *  `error: "rate_limit"` reply) and no real reply came after it. */
+  limitHit?: { ts: number; text: string } | null;
   total: T4;
   turns: number;
   toolCalls: number;

@@ -138,6 +138,7 @@ var init_i18n = __esm({
         waitingPermission: "Waiting for permission: {a}",
         probablyPermission: "Probably waiting for permission: {a}",
         waitingFor: "Waiting for you: {a}",
+        limitHit: "Hit a usage limit: {a}",
         subagentsWorking: "Subagents working: {a}"
       },
       uk: {
@@ -155,6 +156,7 @@ var init_i18n = __esm({
         waitingPermission: "\u0427\u0435\u043A\u0430\u0454 \u0434\u043E\u0437\u0432\u043E\u043B\u0443: {a}",
         probablyPermission: "\u0419\u043C\u043E\u0432\u0456\u0440\u043D\u043E, \u0447\u0435\u043A\u0430\u0454 \u0434\u043E\u0437\u0432\u043E\u043B\u0443: {a}",
         waitingFor: "\u0427\u0435\u043A\u0430\u0454 \u043D\u0430 \u0442\u0435\u0431\u0435: {a}",
+        limitHit: "\u0423\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442: {a}",
         subagentsWorking: "\u041F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0438: {a}"
       }
     };
@@ -172,6 +174,10 @@ var init_i18n = __esm({
         contextHigh: "{p}: context {pct}% full",
         limitHigh: "Subscription limit ({w}): {pct}% used",
         limitForecast: "The {w} limit will run out around {time} \u2014 {left} before the reset ({pct}% used now)",
+        limitHit: "{p} hit the {w} limit: it resets at {time}",
+        limitHitText: "{p} hit a usage limit: {text}",
+        cacheExpiring: "{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again",
+        tokK: "{n}K",
         durHM: "{h} h {m} min",
         durM: "{m} min",
         w5h: "5 h",
@@ -192,6 +198,10 @@ var init_i18n = __esm({
         contextHigh: "{p}: \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442 \u0437\u0430\u043F\u043E\u0432\u043D\u0435\u043D\u043E \u043D\u0430 {pct}%",
         limitHigh: "\u041B\u0456\u043C\u0456\u0442 \u043F\u0456\u0434\u043F\u0438\u0441\u043A\u0438 ({w}): \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u0430\u043D\u043E {pct}%",
         limitForecast: "\u041B\u0456\u043C\u0456\u0442 {w} \u0432\u0438\u0447\u0435\u0440\u043F\u0430\u0454\u0442\u044C\u0441\u044F \u0431\u043B\u0438\u0437\u044C\u043A\u043E {time} \u2014 \u0437\u0430 {left} \u0434\u043E \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F (\u0437\u0430\u0440\u0430\u0437 {pct}%)",
+        limitHit: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442 ({w}): \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F \u043E {time}",
+        limitHitText: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442: {text}",
+        cacheExpiring: "{p}: \u043A\u0435\u0448 \u043F\u0440\u043E\u043C\u043F\u0442\u0456\u0432 \u0441\u043A\u0438\u043D\u0435\u0442\u044C\u0441\u044F \u043E {time}; \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0445\u0456\u0434 \u0437\u0430\u043F\u0438\u0448\u0435 {tok} \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u0437\u0430\u043D\u043E\u0432\u043E",
+        tokK: "{n} \u0442\u0438\u0441.",
         durHM: "{h} \u0433\u043E\u0434 {m} \u0445\u0432",
         durM: "{m} \u0445\u0432",
         w5h: "5 \u0433\u043E\u0434",
@@ -270,8 +280,8 @@ var init_i18n = __esm({
       }
     };
     ERRORS = {
-      en: { badSession: "Invalid session id", notFound: "Session not found", getOnly: "GET only", unknownRoute: "Unknown route", tooLarge: "Request too large", forbidden: "Only a local page can change settings", jsonOnly: "Send JSON (content-type: application/json)", badJson: "Invalid JSON", skillNotFound: "No such skill or file" },
-      uk: { badSession: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 id \u0441\u0435\u0441\u0456\u0457", notFound: "\u0421\u0435\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E", getOnly: "\u041B\u0438\u0448\u0435 GET", unknownRoute: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442", tooLarge: "\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0437\u0430\u043F\u0438\u0442", forbidden: "\u0417\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0435 \u043B\u0438\u0448\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430", jsonOnly: "\u041D\u0430\u0434\u0456\u0448\u043B\u0438 JSON (content-type: application/json)", badJson: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON", skillNotFound: "\u041D\u0435\u043C\u0430\u0454 \u0442\u0430\u043A\u043E\u0433\u043E \u0441\u043A\u0456\u043B\u0430 \u0447\u0438 \u0444\u0430\u0439\u043B\u0443" }
+      en: { badSession: "Invalid session id", notFound: "Session not found", getOnly: "GET only", unknownRoute: "Unknown route", tooLarge: "Request too large", forbidden: "Only a local Clorbit page can do this", jsonOnly: "Send JSON (content-type: application/json)", badJson: "Invalid JSON", skillNotFound: "No such skill or file", badProc: "Send { pid, start, pids } of a listed process" },
+      uk: { badSession: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 id \u0441\u0435\u0441\u0456\u0457", notFound: "\u0421\u0435\u0441\u0456\u044E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E", getOnly: "\u041B\u0438\u0448\u0435 GET", unknownRoute: "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u043C\u0430\u0440\u0448\u0440\u0443\u0442", tooLarge: "\u0417\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u0437\u0430\u043F\u0438\u0442", forbidden: "\u0426\u0435 \u043C\u043E\u0436\u0435 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u043B\u0438\u0448\u0435 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430 Clorbit", jsonOnly: "\u041D\u0430\u0434\u0456\u0448\u043B\u0438 JSON (content-type: application/json)", badJson: "\u041D\u0435\u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u0439 JSON", skillNotFound: "\u041D\u0435\u043C\u0430\u0454 \u0442\u0430\u043A\u043E\u0433\u043E \u0441\u043A\u0456\u043B\u0430 \u0447\u0438 \u0444\u0430\u0439\u043B\u0443", badProc: "\u041D\u0430\u0434\u0456\u0448\u043B\u0438 { pid, start, pids } \u043F\u0440\u043E\u0446\u0435\u0441\u0443 \u0437\u0456 \u0441\u043F\u0438\u0441\u043A\u0443" }
     };
   }
 });
@@ -1038,7 +1048,7 @@ var init_api = __esm({
       xcode: "Xcode"
     };
     INSIGHT_PAGES = ["skills", "mcp", "startup", "tools", "subagents", "sessions", "overview", "limits", "session"];
-    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast"];
+    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast", "limit_hit", "cache_expiring"];
     SOUND_THEMES = ["orbit", "minimal", "retro"];
     rule = (sound, browser, toast, browserHiddenOnly = false) => ({ sound, browser, browserHiddenOnly, toast, system: false });
     DEFAULT_SETTINGS = {
@@ -1050,7 +1060,9 @@ var init_api = __esm({
         compaction: rule(false, false, false),
         context_high: rule(false, false, false),
         limit_high: rule(false, false, false),
-        limit_forecast: rule(true, false, true)
+        limit_forecast: rule(true, false, true),
+        limit_hit: rule(true, true, true),
+        cache_expiring: rule(false, true, true, true)
       },
       sound: { enabled: true, volume: 0.6, theme: "orbit" },
       dnd: { enabled: false, quietHours: { enabled: false, from: "22:00", to: "08:00" }, mutedUntil: null },
@@ -1221,7 +1233,7 @@ var SUMMARY_VERSION, MIN_SUMMARY_VERSION;
 var init_types = __esm({
   "server/types.ts"() {
     "use strict";
-    SUMMARY_VERSION = 11;
+    SUMMARY_VERSION = 12;
     MIN_SUMMARY_VERSION = 5;
   }
 });
@@ -3127,7 +3139,7 @@ var init_prompts = __esm({
     "use strict";
     TEXT = {
       en: {
-        intro: "Clorbit (a read-only dashboard over my Claude Code sessions) suggests a change to my Claude Code setup.",
+        intro: "Clorbit (a local dashboard over my Claude Code sessions that changes nothing itself) suggests a change to my Claude Code setup.",
         found: "What it found:",
         estimates: "Its numbers are estimates from my session history. If what you see on disk differs (already disabled, folder missing), trust the disk and tell me.",
         itemsAll: "Please make these changes:",
@@ -5548,6 +5560,11 @@ async function scanFile(projectsDir, file, prev, opts, onEvent) {
   s.mtimeMs = st.mtimeMs;
   return { summary: s, changed: true, resumed, bytes: s.offset - start };
 }
+function apiErrorText(msg) {
+  const content = Array.isArray(msg?.content) ? msg.content : [];
+  const text = content.map((b) => b && b.type === "text" && typeof b.text === "string" ? b.text : "").join(" ").trim();
+  return trimText(text || "Usage limit reached", 200);
+}
 var COMMAND_START_RE, COMMAND_NAME_RE, RECENT_REQ, MAX_PENDING, MAX_TOOLNAMES, BIG_RESULT, MAX_BIG, REBUILD_MIN_CTX, REBUILD_SHARE, IDLE_GAP_MS, IDLE_LONG_MS, CTX_HI, SIMPLE_MAX_REQS, SIMPLE_MAX_OUT, LABELS, ENV_TYPES, PROJECTS_MARK, textOf, ERROR_KINDS, MAX_TASK_ENDS, FileScanner;
 var init_scanner = __esm({
   "server/scanner.ts"() {
@@ -5676,7 +5693,11 @@ var init_scanner = __esm({
         if (!msg || typeof msg !== "object") return;
         this.meta(d);
         const model = msg.model;
+        if (this.isMain && d.isSidechain !== true && d.isApiErrorMessage === true && d.error === "rate_limit") {
+          s.limitHit = { ts, text: apiErrorText(msg) };
+        }
         if (model === "<synthetic>") return;
+        if (this.isMain && d.isSidechain !== true && s.limitHit) s.limitHit = null;
         this.touch(ts);
         s.lastAssistantTs = ts;
         if (!c.startupDone) c.startupDone = true;
@@ -5715,7 +5736,13 @@ var init_scanner = __esm({
           if (!attributed) b.unattributed += total;
           if (!sidechain) {
             const ctx = t[0] + t[2] + t[3];
-            if (this.isMain) this.cacheFacts(b, ts, t, ctx, model ?? null);
+            if (this.isMain) {
+              this.cacheFacts(b, ts, t, ctx, model ?? null);
+              c.cacheTs = ts;
+              const cc = u.cache_creation;
+              if (cc && (cc.ephemeral_1h_input_tokens || 0) > 0) c.cacheTtl = 36e5;
+              else if (cc && (cc.ephemeral_5m_input_tokens || 0) > 0) c.cacheTtl = 3e5;
+            }
             c.lastCtx = ctx;
             if (c.lastCtx > c.maxCtx) c.maxCtx = c.lastCtx;
           }
@@ -5908,6 +5935,7 @@ var init_scanner = __esm({
               s.promptOrigin = typeof o === "string" && o ? o : "";
             }
             c.lastPromptTs = ts;
+            if (this.isMain && s.limitHit) s.limitHit = null;
             c.lastStop = null;
             if (this.isMain) c.round = { reqs: 0, out: 0, tools: 0, tok: 0, effort: null };
             this.onEvent?.({ kind: "prompt", ts });
@@ -7313,6 +7341,7 @@ function sessionStatus(main, subs, tree, now, alive, pidStatus, waitingFor = nul
     const p = pend.find((x) => x.ts === oldest);
     return { status: "waiting", reason: { k: "probablyPermission", a: p.name } };
   }
+  if (main.limitHit && pidStatus !== "busy" && !pend.length && tree.working === 0) return { status: "idle", reason: { k: "limitHit", a: main.limitHit.text } };
   if (now - main.lastTs < WORKING_MS) return { status: "working", reason: main.carry.lastTool && pend.length ? { k: "running", a: main.carry.lastTool } : { k: "working" } };
   if (tree.working > 0) return { status: "working", reason: { k: "subagentsWorking", a: tree.working } };
   if (pend.length) return { status: "working", reason: { k: "running", a: pend[pend.length - 1].label } };
@@ -7337,6 +7366,26 @@ var init_tree = __esm({
 import { EventEmitter as EventEmitter2 } from "node:events";
 import fs10 from "node:fs";
 import path11 from "node:path";
+function cacheOf(main, alive, contextTokens, plan) {
+  if (!alive || !main) return null;
+  const at = main.carry.cacheTs ?? main.carry.lastTurnTs ?? 0;
+  if (!at) return null;
+  const known2 = main.carry.cacheTtl;
+  const ttlMs = known2 ?? (plan ? CACHE_TTL_1H : CACHE_TTL_5M);
+  return { at, ttlMs, expiresAt: at + ttlMs, tokens: contextTokens, estimated: known2 == null };
+}
+function limitWindowOf(text) {
+  if (/week|7[- ]day/i.test(text)) return "7d";
+  if (/session|5[- ]hour|five[- ]hour/i.test(text)) return "5h";
+  return null;
+}
+function limitHitOf(main, alive, limits) {
+  const h = main?.limitHit;
+  if (!alive || !h) return null;
+  const window = limitWindowOf(h.text);
+  const r = window === "7d" ? limits?.sevenDayResetsAt : window === "5h" ? limits?.fiveHourResetsAt : null;
+  return { at: h.ts, text: h.text, window, resetsAt: r && r > h.ts ? r : null };
+}
 function isAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -7449,7 +7498,7 @@ function readLimits() {
     return { limits: null, capture: false };
   }
 }
-var DAY_MS2, HEAD_BYTES, Live;
+var DAY_MS2, CACHE_TTL_1H, CACHE_TTL_5M, HEAD_BYTES, Live;
 var init_live = __esm({
   "server/live.ts"() {
     "use strict";
@@ -7462,6 +7511,8 @@ var init_live = __esm({
     init_tree();
     init_util();
     DAY_MS2 = 24 * 36e5;
+    CACHE_TTL_1H = 36e5;
+    CACHE_TTL_5M = 3e5;
     HEAD_BYTES = 64 * 1024;
     Live = class extends EventEmitter2 {
       constructor(store2, hooks2) {
@@ -7476,6 +7527,8 @@ var init_live = __esm({
       pids = /* @__PURE__ */ new Map();
       /** "Open in terminal": where a live session's terminal is (set by the server; tests leave it unset). */
       terminalOf = null;
+      /** Counters of processes started by sessions (server/procs.ts), for the Processes tab. */
+      procsCount = null;
       statusMem = /* @__PURE__ */ new Map();
       finishedMem = /* @__PURE__ */ new Map();
       cache = null;
@@ -7736,6 +7789,8 @@ var init_live = __esm({
           }
         }
         const sessions2 = [];
+        const lim = readLimits();
+        const plan = readPlan();
         let working = 0, waiting = 0, workingSubs = 0, alive = 0;
         let coworkSeen = false;
         for (const sid of sessionIds) {
@@ -7776,6 +7831,7 @@ var init_live = __esm({
           if (st.status === "working") working++;
           if (st.status === "waiting") waiting++;
           workingSubs += tree.working;
+          const ctxTokens = main && main.carry.lastCtx ? main.carry.lastCtx : null;
           sessions2.push({
             sessionId: sid,
             pid: pid?.pid ?? null,
@@ -7795,7 +7851,7 @@ var init_live = __esm({
             lastActivity: lastActivity || now,
             tokens: toTokens(total),
             tokens24h: sumT4(s24),
-            contextTokens: main && main.carry.lastCtx ? main.carry.lastCtx : null,
+            contextTokens: ctxTokens,
             contextLimit: main ? contextLimitFor(main.model, main.requestedModel, main.carry.maxCtx) : null,
             subagentsTotal: tree.total,
             subagentsActive: tree.active,
@@ -7804,13 +7860,15 @@ var init_live = __esm({
             kind: k.kind,
             terminal: isAlive2 && pid && this.terminalOf ? this.terminalOf(pid) : null,
             entrypoint: k.entrypoint,
-            ...cowork ? { source: "cowork" } : {}
+            ...cowork ? { source: "cowork" } : {},
+            // Cowork runs in the desktop app: its cache is not this machine's to time.
+            cache: cowork ? null : cacheOf(main, isAlive2, ctxTokens, plan),
+            limitHit: limitHitOf(main, isAlive2, lim.limits)
           });
           if (cowork) coworkSeen = true;
         }
         const order = { waiting: 0, working: 1, idle: 2, stopped: 3 };
         sessions2.sort((a, b) => order[a.status] - order[b.status] || b.lastActivity - a.lastActivity);
-        const lim = readLimits();
         let limitsForecast = null;
         try {
           limitsForecast = this.forecast ? this.forecast(lim.limits, now) : null;
@@ -7837,11 +7895,12 @@ var init_live = __esm({
           },
           limits: lim.limits,
           limitsForecast,
-          plan: readPlan(),
+          plan,
           // Hooks count as installed when the clorbit plugin (or legacy fleet-hooks) is enabled, or events already arrived.
           hooksInstalled: hookPluginEnabled() || this.hooks.installed,
           statuslineCapture: lim.capture,
           cowork: coworkSeen || this.hasCowork(),
+          procs: this.procsCount ? this.procsCount() : null,
           scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone }
         };
         this.cache = { at: now, v, reasons };
@@ -7890,12 +7949,19 @@ var init_recent_events = __esm({
 function resetKey(at) {
   return at ? String(Math.round(at / 6e4)) : "unknown";
 }
+function cacheWarns(s, now) {
+  const c = s.cache;
+  if (!c || !s.alive || s.status !== "idle" && s.status !== "waiting" || s.limitHit) return false;
+  if (c.ttlMs < CACHE_WARN_MIN_TTL || (s.contextTokens ?? 0) < CACHE_WARN_MIN_TOKENS) return false;
+  const left = c.expiresAt - now;
+  return left > 0 && left <= CACHE_WARN_MS;
+}
 function waitKind(code) {
   if (code === "waitingInput") return "input";
   if (code === "waitingPermission" || code === "probablyPermission" || code === "waitingPermissionAny") return "permission";
   return "you";
 }
-var CONTEXT_HIGH, CONTEXT_REARM, LIMIT_HIGH, LIMIT_REARM, sameWindow, NotifyDetector;
+var CONTEXT_HIGH, CONTEXT_REARM, LIMIT_HIGH, CACHE_WARN_MS, CACHE_WARN_MIN_TTL, CACHE_WARN_MIN_TOKENS, LIMIT_REARM, sameWindow, NotifyDetector;
 var init_notify = __esm({
   "shared/notify.ts"() {
     "use strict";
@@ -7903,6 +7969,9 @@ var init_notify = __esm({
     CONTEXT_HIGH = 0.85;
     CONTEXT_REARM = 0.75;
     LIMIT_HIGH = 80;
+    CACHE_WARN_MS = 5 * 6e4;
+    CACHE_WARN_MIN_TTL = 30 * 6e4;
+    CACHE_WARN_MIN_TOKENS = 5e4;
     LIMIT_REARM = 75;
     sameWindow = (a, b) => a != null && Math.abs(a - b) <= 10 * 6e4;
     NotifyDetector = class {
@@ -7954,7 +8023,9 @@ var init_notify = __esm({
               arg: s.statusArg ?? null,
               waitNotified: s.status === "waiting",
               ctxNotified: fill > CONTEXT_HIGH,
-              automated: s.kind === "automated"
+              automated: s.kind === "automated",
+              cacheNotified: cacheWarns(s, now) ? s.cache.at : null,
+              limitNotified: s.limitHit?.at ?? null
             });
           }
           for (const w of ["5h", "7d"]) {
@@ -7971,7 +8042,7 @@ var init_notify = __esm({
           present.add(s.sessionId);
           let st = this.sessions.get(s.sessionId);
           if (!st) {
-            st = { status: "idle", statusTs: 0, alive: s.alive, project: s.project, code: null, arg: null, waitNotified: false, ctxNotified: false, automated: s.kind === "automated" };
+            st = { status: "idle", statusTs: 0, alive: s.alive, project: s.project, code: null, arg: null, waitNotified: false, ctxNotified: false, automated: s.kind === "automated", cacheNotified: null, limitNotified: null };
             this.sessions.set(s.sessionId, st);
           }
           st.alive = s.alive;
@@ -7983,6 +8054,23 @@ var init_notify = __esm({
             st.ctxNotified = true;
             res.events.push({ type: "context_high", ts: now, sessionId: s.sessionId, project: st.project, pct: Math.round(fill * 100) });
           } else if (fill < CONTEXT_REARM) st.ctxNotified = false;
+          if (cacheWarns(s, now) && st.cacheNotified !== s.cache.at && this.notifies(st)) {
+            st.cacheNotified = s.cache.at;
+            res.events.push({ type: "cache_expiring", ts: now, sessionId: s.sessionId, project: st.project, at: s.cache.expiresAt, tokens: s.contextTokens });
+          }
+          const hit = s.limitHit;
+          if (hit && st.limitNotified !== hit.at && this.notifies(st)) {
+            st.limitNotified = hit.at;
+            res.events.push({
+              type: "limit_hit",
+              ts: now,
+              sessionId: s.sessionId,
+              project: st.project,
+              text: hit.text,
+              ...hit.window ? { window: hit.window } : {},
+              ...hit.resetsAt ? { at: hit.resetsAt } : {}
+            });
+          }
         }
         for (const [sid, st] of this.sessions) {
           if (present.has(sid)) continue;
@@ -8060,7 +8148,7 @@ var init_notify = __esm({
         if (status === "waiting" && !st.waitNotified) {
           st.waitNotified = true;
           res.events.push({ type: "session_waiting", ts, sessionId: sid, project: st.project, wait: waitKind(code), tool: arg });
-        } else if (prev === "working" && status === "idle") {
+        } else if (prev === "working" && status === "idle" && code !== "limitHit") {
           res.events.push({ type: "session_done", ts, sessionId: sid, project: st.project });
         }
       }
@@ -8145,6 +8233,14 @@ function notificationBody(ev, lang) {
         time: ev.at ? clockText(ev.at) : "\u2014",
         left: ev.at && ev.resetsAt ? durationText(ev.resetsAt - ev.at, lang) : "\u2014",
         pct: ev.pct ?? 0
+      });
+    case "limit_hit":
+      return ev.at && ev.window ? notifyText(lang, "limitHit", { p, w: notifyText(lang, ev.window === "7d" ? "w7d" : "w5h"), time: clockText(ev.at) }) : notifyText(lang, "limitHitText", { p, text: ev.text ?? "" });
+    case "cache_expiring":
+      return notifyText(lang, "cacheExpiring", {
+        p,
+        time: ev.at ? clockText(ev.at) : "\u2014",
+        tok: notifyText(lang, "tokK", { n: Math.round((ev.tokens ?? 0) / 1e3) })
       });
   }
 }
@@ -10326,11 +10422,549 @@ var init_terminal = __esm({
   }
 });
 
+// server/procs.ts
+import { execFile as execFile4 } from "node:child_process";
+import fs17 from "node:fs";
+import os6 from "node:os";
+import path18 from "node:path";
+function parsePs(out) {
+  const table = /* @__PURE__ */ new Map();
+  for (const line of out.split("\n")) {
+    const m = PS_LINE.exec(line);
+    if (!m) continue;
+    const mon = MONTHS[m[6]];
+    const start = mon == null ? Date.now() : new Date(Number(m[11]), mon, Number(m[7]), Number(m[8]), Number(m[9]), Number(m[10])).getTime();
+    const cpu = Number(m[5].replace(",", "."));
+    table.set(Number(m[1]), {
+      pid: Number(m[1]),
+      ppid: Number(m[2]),
+      uid: Number(m[3]),
+      rssKb: Number(m[4]) || 0,
+      cpu: Number.isFinite(cpu) ? cpu : 0,
+      start,
+      command: m[12].trim()
+    });
+  }
+  return table;
+}
+function parseLsof(out) {
+  const res = /* @__PURE__ */ new Map();
+  let pid = null;
+  for (const line of out.split("\n")) {
+    if (line.startsWith("p") && /^p\d+$/.test(line)) pid = Number(line.slice(1));
+    else if (line.startsWith("n") && pid != null) {
+      const list = res.get(pid) ?? [];
+      list.push(line.slice(1));
+      res.set(pid, list);
+    }
+  }
+  return res;
+}
+function portsOf(lsofListen) {
+  const res = /* @__PURE__ */ new Map();
+  for (const [pid, names3] of parseLsof(lsofListen)) {
+    const ports = /* @__PURE__ */ new Set();
+    for (const n of names3) {
+      const port = Number(n.slice(n.lastIndexOf(":") + 1));
+      if (Number.isInteger(port) && port > 0) ports.add(port);
+    }
+    if (ports.size) res.set(pid, [...ports].sort((a, b) => a - b));
+  }
+  return res;
+}
+function isClaude(cmd) {
+  const exe = exeOf(cmd);
+  return path18.basename(exe) === "claude" || exe.includes("/claude/versions/");
+}
+function labelOf2(cmd) {
+  if (cmd.includes(WRAPPER_MARK)) {
+    const m = /eval '([\s\S]*?)' < \/dev\/null/.exec(cmd);
+    if (!m) return "bash (Claude)";
+    let text = m[1].replaceAll(`'"'"'`, "'").replaceAll("\\012", "; ").replaceAll("\n", "; ").trim();
+    text = text.replace(/^cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/, "");
+    return text.replace(/\s+/g, " ").trim() || "bash";
+  }
+  const sp = cmd.indexOf(" ");
+  return sp < 0 ? path18.basename(cmd) : `${path18.basename(cmd.slice(0, sp))}${cmd.slice(sp)}`.trim();
+}
+function runtimeOf(exe) {
+  if (RUNTIMES[exe]) return RUNTIMES[exe];
+  if (/^python[\d.]*$/i.test(exe)) return "Python";
+  if (SHELLS.has(exe)) return "shell";
+  return null;
+}
+function subAfter(rest) {
+  const next = rest.trim().split(/\s+/)[0];
+  return next && SUBCOMMANDS.has(next) ? ` ${next}` : "";
+}
+function scriptTool(args) {
+  const line = args.join(" ");
+  let m = /node_modules\/(?:\.bin\/)?((?:@[^/\s]+\/)?[^/\s]+)/.exec(line);
+  if (m) {
+    const rest = line.slice(m.index + m[0].length);
+    const sp = rest.indexOf(" ");
+    return m[1] + (sp >= 0 ? subAfter(rest.slice(sp + 1)) : "");
+  }
+  m = /([^/\s]+\.(?:m?js|cjs|ts|mts|py|rb|php|pl))(?=\s|$)/.exec(line);
+  if (m) {
+    const rest = line.slice(m.index + m[0].length);
+    if (m[1] === "manage.py") {
+      const sub2 = rest.trim().split(/\s+/)[0];
+      return `Django${sub2 ? ` ${sub2}` : ""}`;
+    }
+    return m[1] + subAfter(rest);
+  }
+  let i = 0;
+  while (i < args.length && args[i].startsWith("-")) {
+    if (args[i] === "-m" && i + 1 < args.length) {
+      const sub2 = args[i + 2] && SUBCOMMANDS.has(args[i + 2]) ? ` ${args[i + 2]}` : "";
+      return args[i + 1] + sub2;
+    }
+    i++;
+  }
+  if (i >= args.length) return null;
+  const name = path18.basename(args[i]);
+  const sub = args[i + 1] && SUBCOMMANDS.has(args[i + 1]) ? ` ${args[i + 1]}` : "";
+  return (name + sub).trim() || null;
+}
+function procWhat(cmd) {
+  const exe = exeName(cmd);
+  if (KNOWN[exe]) return KNOWN[exe];
+  const rt = runtimeOf(exe);
+  const args = cmd.split(/\s+/).slice(1);
+  if (["uvicorn", "gunicorn", "flask", "rails"].includes(exe)) return `${rt} \xB7 ${exe}`;
+  if (rt && ["Node.js", "Python", "Ruby", "Bun", "Deno", "PHP", "Perl"].includes(rt) && !["npm", "pnpm", "yarn", "npx"].includes(exe)) {
+    const tool = scriptTool(args);
+    return tool ? `${rt} \xB7 ${tool}` : rt;
+  }
+  if (["npm", "pnpm", "yarn", "npx", "uv", "cargo", "go", "dotnet", "docker"].includes(exe)) {
+    const sub = args.slice(0, 2).filter((a) => !a.startsWith("-")).join(" ");
+    return `${rt} \xB7 ${exe} ${sub}`.trim();
+  }
+  return rt ?? exe;
+}
+function shortName(cmd) {
+  const exe = exeName(cmd);
+  if (["node", "bun", "deno"].includes(exe) || runtimeOf(exe) === "Python") {
+    const tool = scriptTool(cmd.split(/\s+/).slice(1));
+    return tool ? `${exe} (${tool})` : exe;
+  }
+  return exe;
+}
+function waitTarget(text) {
+  const m = /\[\s+!?\s*-[fsed]\s+("[^"]+"|'[^']+'|\S+)\s*\]/.exec(text);
+  return m ? path18.basename(m[1].replace(/^['"]|['"]$/g, "").replace(/\/$/, "")) : null;
+}
+function describeGroup(order, table, ports, label, lang) {
+  const pids = order.map(([p]) => p);
+  const tree = order.map(([pid, depth]) => ({ pid, depth, name: shortName(table.get(pid).command) }));
+  const first2 = label.split(" ", 1)[0];
+  if (["while", "until", "for"].includes(first2)) {
+    const target = waitTarget(label);
+    return { what: target ? LOOP_TEXT[lang].waits(target) : LOOP_TEXT[lang].loop, tree, mainCommand: table.get(pids[0]).command };
+  }
+  const listening = pids.filter((p) => ports.get(p)?.length);
+  const real = pids.filter((p) => !SHELLS.has(exeName(table.get(p).command)));
+  const pool = listening.length ? listening : real.length ? real : pids;
+  const main = pool[pool.length - 1];
+  let what = procWhat(table.get(main).command);
+  const runner = pids.map((p) => table.get(p).command).find((c, i) => pids[i] !== main && ["npm", "pnpm", "yarn", "bun"].includes(exeName(c)) && ` ${c} `.includes(" run "));
+  if (runner) what += ` (run ${runner.split(" run ")[1].trim().split(/\s+/)[0]})`;
+  return { what, tree, mainCommand: table.get(main).command };
+}
+function projectFor(cwd, projects) {
+  if (!cwd) return null;
+  let best = null;
+  for (const [p, name] of projects) {
+    if (cwd === p || cwd.startsWith(p.endsWith("/") ? p : `${p}/`)) {
+      if (!best || p.length > best.path.length) best = { path: p, name };
+    }
+  }
+  return best;
+}
+function whereOf(cwd, proj, home = os6.homedir()) {
+  if (!cwd) return "\u2014";
+  if (!proj) return cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
+  const rel = cwd === proj.path ? [] : cwd.slice(proj.path.length).split("/").filter(Boolean);
+  const wi = rel.findIndex((x) => x === "worktrees" || x === ".worktrees");
+  if (wi >= 0) {
+    const before = rel.slice(0, wi).filter((x) => x !== ".claude");
+    const base = proj.name + (before.length ? `/${before.join("/")}` : "");
+    return `${base} \u2442 ${(rel[wi + 1] ?? "worktrees").slice(0, 14)}`;
+  }
+  if (!rel.length) return proj.name;
+  return `${proj.name}/${rel.length > 2 ? "\u2026/" : ""}${rel.slice(-2).join("/")}`;
+}
+function isSystem(cmd, home = os6.homedir()) {
+  const exe = exeOf(cmd);
+  if (exe.startsWith("/Library/") && !exe.startsWith("/Library/Frameworks/")) return true;
+  return ["/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Applications/"].some((p) => exe.startsWith(p)) || exe.includes(".app/Contents/") || exe.startsWith(`${home}/Library/`);
+}
+function children(table) {
+  const kids = /* @__PURE__ */ new Map();
+  for (const p of table.values()) {
+    const list = kids.get(p.ppid) ?? [];
+    list.push(p.pid);
+    kids.set(p.ppid, list);
+  }
+  return kids;
+}
+function preorder(kids, root) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const stack = [[root, 0]];
+  while (stack.length) {
+    const [pid, depth] = stack.pop();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    out.push([pid, depth]);
+    const cs = [...kids.get(pid) ?? []].sort((a, b) => b - a);
+    for (const c of cs) stack.push([c, depth + 1]);
+  }
+  return out;
+}
+function ancestors(table, pid) {
+  const out = /* @__PURE__ */ new Set([pid]);
+  let cur = table.get(pid);
+  while (cur && cur.ppid > 0 && !out.has(cur.ppid)) {
+    out.add(cur.ppid);
+    cur = table.get(cur.ppid);
+  }
+  return out;
+}
+function ownPids(table, self) {
+  const out = ancestors(table, self);
+  for (const [p] of preorder(children(table), self)) out.add(p);
+  return out;
+}
+function candidateRoots(table, uid, self, live2) {
+  const kids = children(table);
+  const mine = ownPids(table, self);
+  const byPid = new Map(live2.map((l) => [l.pid, { id: l.id, title: l.title, project: l.project }]));
+  for (const p of table.values()) {
+    if (p.uid === uid && isClaude(p.command) && !byPid.has(p.pid) && !p.command.includes("--chrome-native-host")) byPid.set(p.pid, null);
+  }
+  const roots = [];
+  for (const [cpid, ref] of byPid) {
+    if (!table.has(cpid)) continue;
+    for (const c of kids.get(cpid) ?? []) {
+      const cp = table.get(c);
+      if (cp && cp.command.includes(WRAPPER_MARK) && !mine.has(c)) roots.push({ pid: c, ref: ref ?? { id: "", title: null, project: null } });
+    }
+  }
+  const orphans = [...table.values()].filter((p) => p.ppid === 1 && p.uid === uid && !mine.has(p.pid) && !byPid.has(p.pid) && !isClaude(p.command) && !isSystem(p.command) && !HOSTS.has(exeName(p.command))).map((p) => p.pid);
+  return { roots, orphans };
+}
+function buildGroups(inp) {
+  const { table, ports, cwds, projects, seen, now, lang } = inp;
+  const kids = children(table);
+  const mine = ownPids(table, inp.self);
+  const { roots, orphans } = candidateRoots(table, inp.uid, inp.self, inp.live);
+  const liveIds = new Map(inp.live.map((l) => [l.id, l]));
+  for (const o of orphans) {
+    const p = table.get(o);
+    if (p.command.includes(WRAPPER_MARK) || projectFor(cwds.get(o) ?? null, projects)) roots.push({ pid: o, ref: null });
+  }
+  const groups = [];
+  const livePids = new Set(inp.live.map((l) => l.pid));
+  for (const { pid: root, ref: liveRef } of roots) {
+    const full = preorder(kids, root).filter(([p]) => table.has(p));
+    if (full.some(([p]) => livePids.has(p) || isClaude(table.get(p).command))) continue;
+    const order = full;
+    const pids = full.map(([p]) => p);
+    if (!pids.length || pids.some((p) => mine.has(p))) continue;
+    const rp = table.get(root);
+    if (liveRef && now - rp.start < MIN_AGE_ACTIVE_MS) continue;
+    let state;
+    let ref = liveRef && liveRef.id ? liveRef : null;
+    if (liveRef) {
+      state = "active";
+      if (ref) for (const p of pids) seen.set(seenKey(table.get(p)), ref);
+    } else {
+      const hit = pids.map((p) => seen.get(seenKey(table.get(p)))).find(Boolean) ?? null;
+      if (hit) {
+        const l = liveIds.get(hit.id);
+        ref = l ? { id: l.id, title: l.title, project: l.project } : hit;
+        state = l ? "detached" : "closed";
+      } else state = "unknown";
+    }
+    const cwd = cwds.get(root) ?? null;
+    const proj = projectFor(cwd, projects);
+    let label = labelOf2(rp.command);
+    const d = describeGroup(order, table, ports, label, lang);
+    if (label === "bash (Claude)" && d.mainCommand !== rp.command) label = labelOf2(d.mainCommand);
+    groups.push({
+      pid: root,
+      start: rp.start,
+      label,
+      what: d.what,
+      mainCommand: d.mainCommand,
+      tree: d.tree,
+      pids,
+      cwd,
+      where: whereOf(cwd, proj, inp.home),
+      project: ref?.project || proj?.name || null,
+      state,
+      session: ref ? { id: ref.id, title: ref.title, project: ref.project } : null,
+      ports: [...new Set(pids.flatMap((p) => ports.get(p) ?? []))].sort((a, b) => a - b),
+      rssMb: Math.round(pids.reduce((s, p) => s + table.get(p).rssKb, 0) / 102.4) / 10,
+      cpu: Math.round(pids.reduce((s, p) => s + table.get(p).cpu, 0) * 10) / 10
+    });
+  }
+  const orphaned = (g) => g.state === "closed" || g.state === "unknown";
+  return groups.sort((a, b) => Number(orphaned(b)) - Number(orphaned(a)) || a.start - b.start);
+}
+var WRAPPER_MARK, MIN_AGE_ACTIVE_MS, STOP_GRACE_MS, SCAN_TTL_MS, BACKGROUND_SCAN_MS, MONTHS, PS_LINE, exeOf, SHELLS, RUNTIMES, KNOWN, HOSTS, SUBCOMMANDS, exeName, LOOP_TEXT, seenKey, countOf, PS_ENV, execRunner, systemSignals, ProcsScanner, sleep;
+var init_procs = __esm({
+  "server/procs.ts"() {
+    "use strict";
+    WRAPPER_MARK = "/shell-snapshots/snapshot-";
+    MIN_AGE_ACTIVE_MS = 1e4;
+    STOP_GRACE_MS = 3e3;
+    SCAN_TTL_MS = 2e3;
+    BACKGROUND_SCAN_MS = 3e4;
+    MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+    PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+([\d.,]+)\s+\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})\s+(\d{4})\s+(.*)$/;
+    exeOf = (cmd) => cmd.split(" ", 1)[0];
+    SHELLS = /* @__PURE__ */ new Set(["zsh", "bash", "sh", "fish", "dash", "-zsh", "-bash"]);
+    RUNTIMES = {
+      node: "Node.js",
+      npm: "Node.js",
+      npx: "Node.js",
+      pnpm: "Node.js",
+      yarn: "Node.js",
+      bun: "Bun",
+      deno: "Deno",
+      ruby: "Ruby",
+      rails: "Ruby",
+      java: "Java",
+      php: "PHP",
+      dotnet: "dotnet",
+      go: "Go",
+      cargo: "Rust",
+      perl: "Perl",
+      docker: "Docker",
+      uv: "Python",
+      uvicorn: "Python",
+      gunicorn: "Python",
+      flask: "Python"
+    };
+    KNOWN = {
+      adb: "Android \xB7 adb",
+      "dns-sd": "Bonjour \xB7 dns-sd",
+      "redis-server": "Redis",
+      postgres: "PostgreSQL",
+      mongod: "MongoDB",
+      mysqld: "MySQL",
+      ngrok: "ngrok",
+      cloudflared: "Cloudflare Tunnel",
+      caddy: "Caddy",
+      nginx: "nginx",
+      ollama: "Ollama",
+      watchman: "watchman",
+      esbuild: "esbuild",
+      hugo: "Hugo",
+      flutter: "Flutter",
+      dart: "Dart",
+      emulator: "Android emulator",
+      "qemu-system-aarch64": "Android emulator",
+      xcodebuild: "Xcode build",
+      simctl: "iOS Simulator",
+      ssh: "ssh",
+      caffeinate: "caffeinate"
+    };
+    HOSTS = /* @__PURE__ */ new Set(["tmux", "screen", "zellij", "abduco", "dtach", "mosh-server", "sshd", "login", "launchd", "systemd"]);
+    SUBCOMMANDS = /* @__PURE__ */ new Set(["dev", "start", "serve", "server", "preview", "watch", "test", "build", "run", "runserver", "up"]);
+    exeName = (cmd) => path18.basename(exeOf(cmd)).replace(/^\(|\)$/g, "");
+    LOOP_TEXT = {
+      en: { waits: (x) => `shell \xB7 waits for ${x}`, loop: "shell \xB7 loop" },
+      uk: { waits: (x) => `shell \xB7 \u0447\u0435\u043A\u0430\u0454 \u043D\u0430 ${x}`, loop: "shell \xB7 \u0446\u0438\u043A\u043B" }
+    };
+    seenKey = (p) => `${p.pid}:${Math.round(p.start / 1e3)}`;
+    countOf = (groups) => ({ total: groups.length, orphaned: groups.filter((g) => g.state === "closed" || g.state === "unknown").length });
+    PS_ENV = { ...process.env, LC_ALL: "C", LANG: "C" };
+    execRunner = (cmd, args) => new Promise((resolve) => {
+      execFile4(cmd, args, { env: PS_ENV, timeout: 1e4, maxBuffer: 32 * 1024 * 1024 }, (_err, stdout) => resolve(String(stdout ?? "")));
+    });
+    systemSignals = {
+      kill: (pid, sig) => {
+        try {
+          process.kill(pid, sig);
+        } catch {
+        }
+      },
+      alive: (pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch (e) {
+          return e?.code === "EPERM";
+        }
+      }
+    };
+    ProcsScanner = class {
+      constructor(opts) {
+        this.opts = opts;
+        this.run = opts.run ?? execRunner;
+        this.signals = opts.signals ?? systemSignals;
+        this.platform = opts.platform ?? process.platform;
+        this.self = opts.self ?? process.pid;
+        this.uid = opts.uid ?? (typeof process.getuid === "function" ? process.getuid() : -1);
+        this.seenFile = path18.join(opts.dataDir, "procs-seen.json");
+        this.loadSeen();
+      }
+      opts;
+      seen = /* @__PURE__ */ new Map();
+      seenDirty = false;
+      last = null;
+      count = null;
+      timer = null;
+      inflight = null;
+      run;
+      signals;
+      platform;
+      self;
+      uid;
+      seenFile;
+      get supported() {
+        return this.platform === "darwin" || this.platform === "linux";
+      }
+      /** Counters from the latest scan (for the live snapshot); null before the first one. */
+      counts() {
+        return this.supported ? this.count : null;
+      }
+      start() {
+        if (!this.supported || this.timer) return;
+        const tick = () => {
+          this.scanRaw("en", true).catch(() => {
+          });
+        };
+        tick();
+        this.timer = setInterval(tick, BACKGROUND_SCAN_MS);
+        this.timer.unref?.();
+      }
+      stop() {
+        if (this.timer) clearInterval(this.timer);
+        this.timer = null;
+        this.saveSeen();
+      }
+      async report(lang) {
+        if (!this.supported) return { scannedAt: Date.now(), supported: false, groups: [] };
+        const raw = await this.scanRaw(lang);
+        return { scannedAt: raw.at, supported: true, groups: raw.groups };
+      }
+      /** Stops a group the user confirmed: children first with SIGTERM, then SIGKILL for whatever survived the grace period. */
+      async stopGroup(pid, start, confirmed) {
+        if (!this.supported) return { ok: false, stopped: 0, survivors: [], error: "unsupported" };
+        const raw = await this.doScan("en");
+        const g = raw.groups.find((x) => x.pid === pid);
+        if (!g) return { ok: false, stopped: 0, survivors: [], error: raw.table.has(pid) ? "not-listed" : "gone" };
+        if (Math.abs(g.start - start) > 2e3) return { ok: false, stopped: 0, survivors: [], error: "gone" };
+        const ok = new Set(confirmed);
+        const targets = g.pids.filter((p) => ok.has(p));
+        if (!targets.length) return { ok: false, stopped: 0, survivors: [], error: "gone" };
+        const identity = new Map(targets.map((p) => [p, seenKey(raw.table.get(p))]));
+        this.opts.log?.(`[clorbit] stopping process group ${g.pid} (${g.label.slice(0, 80)}) at the user's request: ${targets.join(", ")}`);
+        for (const p of [...targets].reverse()) this.signals.kill(p, "SIGTERM");
+        const grace = this.opts.graceMs ?? STOP_GRACE_MS;
+        const until = Date.now() + grace;
+        while (Date.now() < until && targets.some((p) => this.signals.alive(p))) await sleep(100);
+        const now = parsePs(await this.run("ps", ["-axo", "pid=,ppid=,uid=,rss=,%cpu=,lstart=,command="]));
+        const same = (p) => {
+          const q2 = now.get(p);
+          return !!q2 && seenKey(q2) === identity.get(p);
+        };
+        const left = targets.filter((p) => this.signals.alive(p) && same(p));
+        for (const p of left) this.signals.kill(p, "SIGKILL");
+        if (left.length) await sleep(Math.min(300, grace));
+        const survivors = left.filter((p) => this.signals.alive(p) && same(p));
+        this.last = null;
+        this.scanRaw("en", true).catch(() => {
+        });
+        return survivors.length ? { ok: false, stopped: targets.length, survivors, error: "failed" } : { ok: true, stopped: targets.length, survivors };
+      }
+      scanRaw(lang, fresh = false) {
+        const last = this.last;
+        if (!fresh && last && last.lang === lang && Date.now() - last.at < SCAN_TTL_MS) return Promise.resolve(last);
+        if (this.inflight) return this.inflight.then((r) => r.lang === lang ? r : this.scanRaw(lang, fresh));
+        this.inflight = this.doScan(lang).finally(() => {
+          this.inflight = null;
+        });
+        return this.inflight;
+      }
+      async doScan(lang) {
+        const table = parsePs(await this.run("ps", ["-axo", "pid=,ppid=,uid=,rss=,%cpu=,lstart=,command="]));
+        const live2 = this.opts.live();
+        const projects = this.opts.projects();
+        const { roots, orphans } = candidateRoots(table, this.uid, this.self, live2);
+        const [cwds, ports] = await Promise.all([
+          this.cwdsOf([...roots.map((r) => r.pid), ...orphans]),
+          this.run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]).then(portsOf)
+        ]);
+        const before = this.seen.size;
+        const groups = buildGroups({ table, uid: this.uid, self: this.self, live: live2, projects, cwds, ports, seen: this.seen, now: Date.now(), lang });
+        const alive = new Set([...table.values()].map(seenKey));
+        for (const k of [...this.seen.keys()]) if (!alive.has(k)) {
+          this.seen.delete(k);
+          this.seenDirty = true;
+        }
+        if (this.seen.size !== before) this.seenDirty = true;
+        this.saveSeen();
+        const raw = { at: Date.now(), lang, groups, table };
+        this.last = raw;
+        this.count = countOf(groups);
+        return raw;
+      }
+      async cwdsOf(pids) {
+        const res = /* @__PURE__ */ new Map();
+        if (!pids.length) return res;
+        if (this.platform === "linux") {
+          for (const p of pids) {
+            try {
+              res.set(p, fs17.readlinkSync(`/proc/${p}/cwd`));
+            } catch {
+            }
+          }
+          return res;
+        }
+        for (const [pid, names3] of parseLsof(await this.run("lsof", ["-a", "-d", "cwd", "-Fpn", "-p", pids.join(",")]))) {
+          if (names3[0]) res.set(pid, names3[0]);
+        }
+        return res;
+      }
+      loadSeen() {
+        try {
+          const j = JSON.parse(fs17.readFileSync(this.seenFile, "utf8"));
+          if (j && typeof j === "object") {
+            for (const [k, v] of Object.entries(j)) {
+              if (/^\d+:\d+$/.test(k) && v && typeof v.id === "string") this.seen.set(k, { id: v.id, title: v.title ?? null, project: v.project ?? null });
+            }
+          }
+        } catch {
+        }
+      }
+      saveSeen() {
+        if (!this.seenDirty) return;
+        this.seenDirty = false;
+        try {
+          fs17.mkdirSync(path18.dirname(this.seenFile), { recursive: true });
+          const tmp = `${this.seenFile}.tmp`;
+          fs17.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.seen)));
+          fs17.renameSync(tmp, this.seenFile);
+        } catch {
+        }
+      }
+    };
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  }
+});
+
 // server/index.ts
 var index_exports = {};
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import http from "node:http";
-import path18 from "node:path";
+import os7 from "node:os";
+import path19 from "node:path";
 function about() {
   const st = db ? (hookLog.flush(), db.stats()) : null;
   const lim = readLimits();
@@ -10373,16 +11007,16 @@ function json(res, code, body) {
   res.end(s);
 }
 function serveStatic(res, urlPath) {
-  const safe = path18.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  let file = path18.join(DIST_DIR, safe);
-  if (!file.startsWith(DIST_DIR) || !fs17.existsSync(file) || fs17.statSync(file).isDirectory()) file = path18.join(DIST_DIR, "index.html");
-  if (!fs17.existsSync(file)) {
+  const safe = path19.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+  let file = path19.join(DIST_DIR, safe);
+  if (!file.startsWith(DIST_DIR) || !fs18.existsSync(file) || fs18.statSync(file).isDirectory()) file = path19.join(DIST_DIR, "index.html");
+  if (!fs18.existsSync(file)) {
     res.writeHead(404);
     res.end("dist is not built: run pnpm build");
     return;
   }
-  res.writeHead(200, { "content-type": MIME[path18.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
-  fs17.createReadStream(file).pipe(res);
+  res.writeHead(200, { "content-type": MIME[path19.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
+  fs18.createReadStream(file).pipe(res);
 }
 function readBody(req, limit = 2e6) {
   return new Promise((resolve, reject) => {
@@ -10399,7 +11033,7 @@ function readBody(req, limit = 2e6) {
     req.on("error", reject);
   });
 }
-var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, systemNotifier, clients, recent, broadcast, MIME, server, PID_FILE, ownsPidFile, shutdown;
+var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, projectsCache, procs, systemNotifier, clients, recent, broadcast, MIME, server, PID_FILE, ownsPidFile, shutdown;
 var init_index = __esm({
   "server/index.ts"() {
     "use strict";
@@ -10427,6 +11061,7 @@ var init_index = __esm({
     init_skills_api();
     init_store();
     init_terminal();
+    init_procs();
     init_titles();
     t0 = Date.now();
     migratedFrom = migrateLegacyDb();
@@ -10452,6 +11087,25 @@ var init_index = __esm({
     terminals = new TerminalLocator();
     termKey = (pid) => `${pid.pid}:${pid.startedAt ?? ""}`;
     live.terminalOf = (pid) => terminals.describe(pid.pid, settings.get().terminal.app, termKey(pid));
+    projectsCache = null;
+    procs = new ProcsScanner({
+      dataDir: DATA_DIR,
+      live: () => live.snapshot("en").sessions.filter((s) => s.alive && s.pid != null && s.source !== "cowork").map((s) => ({ pid: s.pid, id: s.sessionId, title: s.title, project: s.project })),
+      projects: () => {
+        const now = Date.now();
+        if (projectsCache && now - projectsCache.at < 6e4) return projectsCache.map;
+        const map = /* @__PURE__ */ new Map();
+        const home = os7.homedir();
+        for (const f of store.files.values()) {
+          if (f.agentId !== null || !f.cwd || f.cwd === home || f.cwd === "/" || now - f.lastTs > 30 * 864e5) continue;
+          map.set(f.cwd, path19.basename(f.cwd));
+        }
+        projectsCache = { at: now, map };
+        return map;
+      },
+      log: (m) => console.log(m)
+    });
+    live.procsCount = () => procs.counts();
     systemNotifier = new SystemNotifier();
     new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
     clients = /* @__PURE__ */ new Map();
@@ -10543,6 +11197,20 @@ var init_index = __esm({
           const rel = typeof body?.rel === "string" ? body.rel : void 0;
           return json(res, 200, await openSkillFile(def2, { action, rel }, settings.get().editor.app));
         }
+        if (req.method === "POST" && p === "/api/procs/stop") {
+          if (!localOrigin(req)) return json(res, 403, { error: err.forbidden });
+          if (!String(req.headers["content-type"] ?? "").includes("application/json")) return json(res, 415, { error: err.jsonOnly });
+          let body;
+          try {
+            body = JSON.parse(await readBody(req, 4e3));
+          } catch {
+            return json(res, 400, { error: err.badJson });
+          }
+          const pid = Number(body?.pid), start = Number(body?.start);
+          const pids = Array.isArray(body?.pids) ? body.pids.map(Number).filter((n) => Number.isInteger(n) && n > 1).slice(0, 500) : [];
+          if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(start) || start <= 0 || !pids.length) return json(res, 400, { error: err.badProc });
+          return json(res, 200, await procs.stopGroup(pid, start, pids));
+        }
         if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: err.getOnly });
         if (p === "/api/health") return json(res, 200, { app: "clorbit", version: VERSION, pid: process.pid, port: PORT, dataDir: DATA_DIR, uptimeMs: Date.now() - t0 });
         if (p === "/api/live") return json(res, 200, live.snapshot(lang));
@@ -10616,6 +11284,7 @@ var init_index = __esm({
             limits: () => forecaster.get(readLimits().limits)
           }));
         }
+        if (p === "/api/procs") return json(res, 200, await procs.report(lang));
         if (p === "/api/limits/history") {
           const r = parseTsRange(url.searchParams);
           return json(res, 200, limitsLog.history(r.from, r.to));
@@ -10636,7 +11305,7 @@ var init_index = __esm({
     PID_FILE = env("PID_FILE");
     ownsPidFile = () => {
       try {
-        return PID_FILE && JSON.parse(fs17.readFileSync(PID_FILE, "utf8")).pid === process.pid;
+        return PID_FILE && JSON.parse(fs18.readFileSync(PID_FILE, "utf8")).pid === process.pid;
       } catch {
         return false;
       }
@@ -10649,18 +11318,19 @@ var init_index = __esm({
     server.listen(PORT, HOST, () => {
       if (PID_FILE) {
         try {
-          fs17.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+          fs18.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
         } catch (e) {
           console.error(`[clorbit] could not write ${PID_FILE}:`, e.message);
         }
       }
       const lock = env("START_LOCK");
       if (lock) try {
-        fs17.rmSync(lock, { force: true });
+        fs18.rmSync(lock, { force: true });
       } catch {
       }
       console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
       live.start();
+      procs.start();
       hookLog.start();
       limitsLog.start();
       store.coldScan().then(() => {
@@ -10670,6 +11340,7 @@ var init_index = __esm({
     });
     shutdown = () => {
       live.stop();
+      procs.stop();
       limitsLog.stop();
       try {
         hookLog.stop();
@@ -10679,7 +11350,7 @@ var init_index = __esm({
       }
       for (const c of clients.keys()) c.end();
       if (ownsPidFile()) try {
-        fs17.unlinkSync(PID_FILE);
+        fs18.unlinkSync(PID_FILE);
       } catch {
       }
       server.close();

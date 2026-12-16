@@ -36,6 +36,10 @@ export default {
   'ntf.ev.limit_high.noData': 'Needs the subscription-limits source (see Connection)',
   'ntf.ev.limit_forecast': 'Limit runs out early',
   'ntf.ev.limit_forecast.d': 'Forecast: the 5 h window runs out 20+ min before its reset',
+  'ntf.ev.limit_hit': 'Hit a limit',
+  'ntf.ev.limit_hit.d': 'A session’s request was refused by a subscription limit',
+  'ntf.ev.cache_expiring': 'Cache expiring',
+  'ntf.ev.cache_expiring.d': 'An idle session’s 1 h prompt cache expires in 5 min (context of 50K+)',
 
   // Channels
   'ntf.ch.sound': 'Sound',
@@ -169,6 +173,9 @@ export default {
   'nb.compaction': '{p}: context compacted',
   'nb.contextHigh': '{p}: context {pct}% full',
   'nb.limitHigh': 'Subscription limit ({w}): {pct}% used',
+  'nb.limitHit': '{p} hit the {w} limit: it resets at {time}',
+  'nb.limitHitText': '{p} hit a usage limit: {text}',
+  'nb.cacheExpiring': '{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again',
   'nb.limitForecast': 'The {w} limit will run out around {time} — {left} before the reset ({pct}% used now)',
   'nb.w5h': '5 h',
   'nb.w7d': '7 days',

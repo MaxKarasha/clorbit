@@ -255,3 +255,40 @@ describe('automation signals', () => {
     expect(scanText('/y.jsonl', id, user({}), { knownPlugins: [] })).toMatchObject({ entrypoint: null, promptOrigin: '' });
   });
 });
+
+describe('prompt cache and limit hits', () => {
+  const t1 = iso(2026, 12, 16, 10);
+  const t2 = iso(2026, 12, 16, 10, 5);
+  const withCache = (line: string, h1: number, m5: number) => {
+    const r = JSON.parse(line);
+    r.message.usage.cache_creation = { ephemeral_1h_input_tokens: h1, ephemeral_5m_input_tokens: m5 };
+    return JSON.stringify(r);
+  };
+  const limitReply = (ts: string) => JSON.stringify({
+    type: 'assistant', isSidechain: false, isApiErrorMessage: true, error: 'rate_limit', apiErrorStatus: 429, timestamp: ts, sessionId: SID,
+    message: { model: '<synthetic>', role: 'assistant', type: 'message', stop_reason: 'stop_sequence', content: [{ type: 'text', text: "You've hit your weekly limit · resets 5am (Europe/Kiev)" }],
+      usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
+  });
+
+  it('the last main-chain call and the TTL its cache writes used', () => {
+    const s = scanText('/x.jsonl', mainId, [withCache(asst({ ts: t1, req: 'c1' }), 40, 0), asst({ ts: t2, req: 'c2' })].join('\n'), opts);
+    expect(s.carry.cacheTtl).toBe(3_600_000);
+    expect(s.carry.cacheTs).toBe(Date.parse(t2));
+    const s5 = scanText('/x.jsonl', mainId, withCache(asst({ ts: t1, req: 'c3' }), 0, 40), opts);
+    expect(s5.carry.cacheTtl).toBe(300_000);
+    // A sidechain call does not refresh the main agent's cache.
+    const side = scanText('/x.jsonl', mainId, [asst({ ts: t1, req: 'c4' }), asst({ ts: t2, req: 'c5', sidechain: true })].join('\n'), opts);
+    expect(side.carry.cacheTs).toBe(Date.parse(t1));
+  });
+
+  it('a rate-limit reply sets limitHit; the next real reply clears it', () => {
+    const hit = scanText('/x.jsonl', mainId, [asst({ ts: t1, req: 'l1' }), limitReply(t2)].join('\n'), opts);
+    expect(hit.limitHit).toEqual({ ts: Date.parse(t2), text: "You've hit your weekly limit · resets 5am (Europe/Kiev)" });
+    expect(sumT4(hit.total)).toBe(370); // the synthetic reply counts no tokens
+    const later = scanText('/x.jsonl', mainId, asst({ ts: iso(2026, 12, 16, 11), req: 'l2' }), opts, hit);
+    expect(later.limitHit).toBeNull();
+    // A new prompt clears it at once, before any reply.
+    const retry = scanText('/x.jsonl', mainId, prompt(iso(2026, 12, 16, 11), 'go on'), opts, hit);
+    expect(retry.limitHit).toBeNull();
+  });
+});

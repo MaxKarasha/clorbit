@@ -38,7 +38,9 @@ To try the plugin from your clone without installing it: `claude --plugin-dir ./
 
 ## Guidelines
 
-- **Read-only over `~/.claude`.** Clorbit must never write to Claude Code's folder at runtime. Anything that changes user settings belongs in an explicit, dry-run-by-default script.
+- **Clorbit only shows.** It never acts on its own: an action (open a terminal, open a file, stop a process) runs only from an explicit click in the UI, through a POST that a local page alone can send; anything destructive asks for confirmation first and checks on the server that its target is still the one the user saw (for a process: the same pid and start time).
+- **Nothing to `~/.claude`.** Clorbit must never write to Claude Code's folder at runtime. Anything that changes user settings belongs in an explicit, dry-run-by-default script.
+- **Never act on a process by pattern.** Find processes by their tree (descendants of a session's `claude`) and identify them by pid plus start time; never `pkill`/`killall` or match by name, path or folder — Clorbit's own command line holds the same paths.
 - **Localhost only.** Do not add network calls, telemetry or external services.
 - **No new runtime dependencies on the server.** It uses Node built-ins only (`node:http`, `node:sqlite`, `node:worker_threads`, …). The web app depends on React only; please discuss before adding a library.
 - **Keep `shared/api.ts` changes additive** where possible — it is the contract between the server and the web app.

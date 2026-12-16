@@ -260,7 +260,11 @@ export class FileScanner {
     if (!msg || typeof msg !== 'object') return;
     this.meta(d);
     const model: string | undefined = msg.model;
+    if (this.isMain && d.isSidechain !== true && d.isApiErrorMessage === true && d.error === 'rate_limit') {
+      s.limitHit = { ts, text: apiErrorText(msg) };
+    }
     if (model === '<synthetic>') return;
+    if (this.isMain && d.isSidechain !== true && s.limitHit) s.limitHit = null;
     this.touch(ts);
     s.lastAssistantTs = ts;
     if (!c.startupDone) c.startupDone = true;
@@ -290,7 +294,14 @@ export class FileScanner {
       if (!attributed) b.unattributed += total;
       if (!sidechain) {
         const ctx = t[0] + t[2] + t[3];
-        if (this.isMain) this.cacheFacts(b, ts, t, ctx, model ?? null);
+        if (this.isMain) {
+          this.cacheFacts(b, ts, t, ctx, model ?? null);
+          // Every call refreshes the prompt cache; its writes say which TTL the session uses.
+          c.cacheTs = ts;
+          const cc = u.cache_creation;
+          if (cc && (cc.ephemeral_1h_input_tokens || 0) > 0) c.cacheTtl = 3_600_000;
+          else if (cc && (cc.ephemeral_5m_input_tokens || 0) > 0) c.cacheTtl = 300_000;
+        }
         c.lastCtx = ctx;
         if (c.lastCtx > c.maxCtx) c.maxCtx = c.lastCtx;
       }
@@ -477,6 +488,8 @@ export class FileScanner {
           s.promptOrigin = typeof o === 'string' && o ? o : '';
         }
         c.lastPromptTs = ts;
+        // A new prompt is a new attempt: the limit hit belongs to the turn before it.
+        if (this.isMain && s.limitHit) s.limitHit = null;
         c.lastStop = null;
         if (this.isMain) c.round = { reqs: 0, out: 0, tools: 0, tok: 0, effort: null };
         this.onEvent?.({ kind: 'prompt', ts });
@@ -707,4 +720,11 @@ export function scanText(file: string, id: { sessionId: string; agentId: string 
   }
   sc.finish();
   return s;
+}
+
+/** The text of Claude Code's synthetic error reply ("You've hit your weekly limit · resets 5am (Europe/Kiev)"). */
+export function apiErrorText(msg: any): string {
+  const content = Array.isArray(msg?.content) ? msg.content : [];
+  const text = content.map((b: any) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join(' ').trim();
+  return trimText(text || 'Usage limit reached', 200);
 }

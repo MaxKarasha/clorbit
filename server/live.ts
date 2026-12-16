@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Limits, LimitsForecast, LiveSession, LiveSnapshot, SessionKind, SessionStatus, TerminalInfo, Tokens } from '../shared/api.ts';
+import type { Limits, LimitsForecast, LiveSession, LiveSnapshot, Plan, ProcsCount, SessionCache, SessionKind, SessionLimitHit, SessionStatus, TerminalInfo, Tokens } from '../shared/api.ts';
 import { sessionKind } from '../shared/automation';
 import { LEGACY_STATUSLINE_FILE, PROJECTS_DIR, SESSIONS_DIR, STATUSLINE_FILE, hookPluginEnabled } from './config';
 import type { Hooks } from './hooks';
@@ -16,6 +16,35 @@ import type { FileSummary, ScanEvent } from './types';
 import { addT4, contextLimitFor, localDate, projectOf, sumT4, toTokens, zeroT4, type T4 } from './util';
 
 const DAY_MS = 24 * 3_600_000;
+export const CACHE_TTL_1H = 3_600_000;
+export const CACHE_TTL_5M = 300_000;
+
+/** The prompt cache of a live session's main agent: its last call plus the TTL its cache writes used. Without a
+ *  recorded TTL (summaries from before 0.10) it is guessed from the plan: Claude Code uses the 1 h cache on
+ *  subscriptions, the 5 min one with an API key. */
+export function cacheOf(main: FileSummary | null, alive: boolean, contextTokens: number | null, plan: Plan | null): SessionCache | null {
+  if (!alive || !main) return null;
+  const at = main.carry.cacheTs ?? main.carry.lastTurnTs ?? 0;
+  if (!at) return null;
+  const known = main.carry.cacheTtl;
+  const ttlMs = known ?? (plan ? CACHE_TTL_1H : CACHE_TTL_5M);
+  return { at, ttlMs, expiresAt: at + ttlMs, tokens: contextTokens, estimated: known == null };
+}
+
+/** Which window a limit message is about: "weekly" → 7 d; "session" / "5-hour" → 5 h. */
+export function limitWindowOf(text: string): '5h' | '7d' | null {
+  if (/week|7[- ]day/i.test(text)) return '7d';
+  if (/session|5[- ]hour|five[- ]hour/i.test(text)) return '5h';
+  return null;
+}
+
+export function limitHitOf(main: FileSummary | null, alive: boolean, limits: Limits | null): SessionLimitHit | null {
+  const h = main?.limitHit;
+  if (!alive || !h) return null;
+  const window = limitWindowOf(h.text);
+  const r = window === '7d' ? limits?.sevenDayResetsAt : window === '5h' ? limits?.fiveHourResetsAt : null;
+  return { at: h.ts, text: h.text, window, resetsAt: r && r > h.ts ? r : null };
+}
 
 export interface PidInfo {
   pid: number; sessionId: string; cwd: string | null; startedAt: number | null; name: string | null; status: string | null; alive: boolean;
@@ -135,6 +164,8 @@ export class Live extends EventEmitter {
   pids = new Map<string, PidInfo>();
   /** "Open in terminal": where a live session's terminal is (set by the server; tests leave it unset). */
   terminalOf: ((pid: PidInfo) => TerminalInfo | null) | null = null;
+  /** Counters of processes started by sessions (server/procs.ts), for the Processes tab. */
+  procsCount: (() => ProcsCount | null) | null = null;
   private statusMem = new Map<string, { status: SessionStatus; since: number; reason: Reason | null }>();
   private finishedMem = new Map<string, Set<string>>();
   private cache: { at: number; v: LiveSnapshot; reasons: Map<string, Reason | null> } | null = null;
@@ -403,6 +434,8 @@ export class Live extends EventEmitter {
       }
     }
     const sessions: LiveSession[] = [];
+    const lim = readLimits();
+    const plan = readPlan();
     let working = 0, waiting = 0, workingSubs = 0, alive = 0;
     let coworkSeen = false;
     for (const sid of sessionIds) {
@@ -444,6 +477,7 @@ export class Live extends EventEmitter {
       if (st.status === 'working') working++;
       if (st.status === 'waiting') waiting++;
       workingSubs += tree.working;
+      const ctxTokens = main && main.carry.lastCtx ? main.carry.lastCtx : null;
       sessions.push({
         sessionId: sid,
         pid: pid?.pid ?? null,
@@ -463,7 +497,7 @@ export class Live extends EventEmitter {
         lastActivity: lastActivity || now,
         tokens: toTokens(total),
         tokens24h: sumT4(s24),
-        contextTokens: main && main.carry.lastCtx ? main.carry.lastCtx : null,
+        contextTokens: ctxTokens,
         contextLimit: main ? contextLimitFor(main.model, main.requestedModel, main.carry.maxCtx) : null,
         subagentsTotal: tree.total,
         subagentsActive: tree.active,
@@ -473,12 +507,14 @@ export class Live extends EventEmitter {
         terminal: isAlive && pid && this.terminalOf ? this.terminalOf(pid) : null,
         entrypoint: k.entrypoint,
         ...(cowork ? { source: 'cowork' as const } : {}),
+        // Cowork runs in the desktop app: its cache is not this machine's to time.
+        cache: cowork ? null : cacheOf(main, isAlive, ctxTokens, plan),
+        limitHit: limitHitOf(main, isAlive, lim.limits),
       });
       if (cowork) coworkSeen = true;
     }
     const order: Record<SessionStatus, number> = { waiting: 0, working: 1, idle: 2, stopped: 3 };
     sessions.sort((a, b) => order[a.status] - order[b.status] || b.lastActivity - a.lastActivity);
-    const lim = readLimits();
     let limitsForecast: LimitsForecast | null = null;
     try { limitsForecast = this.forecast ? this.forecast(lim.limits, now) : null; } catch (e) {
       console.error('[clorbit] limits forecast failed:', (e as Error).message);
@@ -503,11 +539,12 @@ export class Live extends EventEmitter {
       },
       limits: lim.limits,
       limitsForecast,
-      plan: readPlan(),
+      plan,
       // Hooks count as installed when the clorbit plugin (or legacy fleet-hooks) is enabled, or events already arrived.
       hooksInstalled: hookPluginEnabled() || this.hooks.installed,
       statuslineCapture: lim.capture,
       cowork: coworkSeen || this.hasCowork(),
+      procs: this.procsCount ? this.procsCount() : null,
       scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone },
     };
     this.cache = { at: now, v, reasons };

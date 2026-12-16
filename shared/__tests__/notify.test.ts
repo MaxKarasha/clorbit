@@ -193,3 +193,49 @@ describe('NotifyDetector', () => {
     expect(types(d.onEvent({ kind: 'compact', ts: 4100, sessionId: 'ci' }))).toEqual(['compaction']);
   });
 });
+
+describe('limit hits and expiring caches', () => {
+  const H = 3_600_000;
+  const cache = (at: number, ttlMs = H) => ({ at, ttlMs, expiresAt: at + ttlMs, tokens: 300_000, estimated: false });
+  const hit = (at: number) => ({ at, text: "You've hit your weekly limit · resets 5am", window: '7d' as const, resetsAt: at + 5 * H });
+
+  it('a limit hit notifies once, and the cut-short turn is not "answer ready"', () => {
+    const d = new NotifyDetector();
+    d.onSnapshot(snap(1000, [sess('a', 'working')]));
+    const r = d.onSnapshot(snap(2000, [sess('a', 'idle', { statusCode: 'limitHit', limitHit: hit(1500) })]));
+    expect(r.events).toEqual([{ type: 'limit_hit', ts: 2000, sessionId: 'a', project: 'proj-a', text: hit(1500).text, window: '7d', at: 1500 + 5 * H }]);
+    expect(d.onSnapshot(snap(3000, [sess('a', 'idle', { statusCode: 'limitHit', limitHit: hit(1500) })])).events).toEqual([]);
+    // A later hit (after a reply went through) notifies again.
+    expect(types(d.onSnapshot(snap(4000, [sess('a', 'idle', { statusCode: 'limitHit', limitHit: hit(3500) })])))).toEqual(['limit_hit']);
+  });
+
+  it('a hit already there at the baseline stays quiet', () => {
+    const d = new NotifyDetector();
+    d.onSnapshot(snap(1000, [sess('a', 'idle', { limitHit: hit(500) })]));
+    expect(d.onSnapshot(snap(2000, [sess('a', 'idle', { limitHit: hit(500) })])).events).toEqual([]);
+  });
+
+  it('warns 5 min before a 1 h cache with a big context expires, once per cache', () => {
+    const d = new NotifyDetector();
+    const big = { contextTokens: 300_000 };
+    d.onSnapshot(snap(0, [sess('a', 'idle', { ...big, cache: cache(0) })]));
+    expect(d.onSnapshot(snap(50 * 60_000, [sess('a', 'idle', { ...big, cache: cache(0) })])).events).toEqual([]);
+    const r = d.onSnapshot(snap(56 * 60_000, [sess('a', 'idle', { ...big, cache: cache(0) })]));
+    expect(r.events).toEqual([{ type: 'cache_expiring', ts: 56 * 60_000, sessionId: 'a', project: 'proj-a', at: H, tokens: 300_000 }]);
+    expect(d.onSnapshot(snap(57 * 60_000, [sess('a', 'idle', { ...big, cache: cache(0) })])).events).toEqual([]);
+    // A new call refreshed the cache: the next expiry warns again.
+    expect(types(d.onSnapshot(snap(H + 56 * 60_000, [sess('a', 'waiting', { ...big, cache: cache(H) })])))).toEqual(['session_waiting', 'cache_expiring']);
+  });
+
+  it('no cache warning while working, for the 5 min cache, a small context or an expired cache', () => {
+    const d = new NotifyDetector();
+    d.onSnapshot(snap(0, [sess('a', 'working')]));
+    const at = 56 * 60_000;
+    expect(d.onSnapshot(snap(at, [
+      sess('a', 'working', { contextTokens: 300_000, cache: cache(0) }),
+      sess('b', 'idle', { contextTokens: 300_000, cache: cache(at - 2 * 60_000, 300_000) }),
+      sess('c', 'idle', { contextTokens: 20_000, cache: cache(0) }),
+      sess('d', 'idle', { contextTokens: 300_000, cache: cache(-H) }),
+    ])).events.filter((e) => e.type === 'cache_expiring')).toEqual([]);
+  });
+});

@@ -298,3 +298,12 @@
 }
 .gx-lim--inf .gx-lim__sub { color: #b9b0de; }
 .gx-lims--ghost .gx-lim--inf .gx-lim__top b { color: #cfd9ec; }
+
+/* Prompt cache and limit hits in the session panel */
+.gx-reason--limit { background: rgba(255, 92, 122, 0.12); color: #ffc2cf; border: 1px solid rgba(255, 92, 122, 0.35); }
+.gx-cache { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: #bfe9ff; }
+.gx-cache__bar { flex: 1; height: 4px; border-radius: 4px; background: rgba(120, 150, 220, 0.14); overflow: hidden; }
+.gx-cache__bar > i { display: block; height: 100%; background: #7fd4ff; border-radius: 4px; }
+.gx-cache--soon { color: #ffd3a3; }
+.gx-cache--soon .gx-cache__bar > i { background: var(--c-waiting, #ffb15c); }
+.gx-cache--expired { display: block; padding: 7px 10px; border-radius: 10px; color: #ffd3a3; background: rgba(255, 177, 92, 0.08); border: 1px solid rgba(255, 177, 92, 0.22); }

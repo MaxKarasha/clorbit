@@ -53,7 +53,7 @@ export function plural(n: number, lang: Lang, forms: string[]): string {
 /** Language-neutral status reason; rendered per request with reasonText(). */
 export type Reason =
   | { k: 'sessionStarted' | 'gotPrompt' | 'working' | 'waitingInput' | 'waitingYou' | 'waitingPermissionAny' | 'answerReady' | 'sessionEnded' | 'processEnded' | 'justStarted' }
-  | { k: 'running' | 'waitingPermission' | 'probablyPermission' | 'waitingFor'; a: string }
+  | { k: 'running' | 'waitingPermission' | 'probablyPermission' | 'waitingFor' | 'limitHit'; a: string }
   | { k: 'subagentsWorking'; a: number };
 
 const REASONS: Record<Lang, Record<Reason['k'], string>> = {
@@ -72,6 +72,7 @@ const REASONS: Record<Lang, Record<Reason['k'], string>> = {
     waitingPermission: 'Waiting for permission: {a}',
     probablyPermission: 'Probably waiting for permission: {a}',
     waitingFor: 'Waiting for you: {a}',
+    limitHit: 'Hit a usage limit: {a}',
     subagentsWorking: 'Subagents working: {a}',
   },
   uk: {
@@ -89,6 +90,7 @@ const REASONS: Record<Lang, Record<Reason['k'], string>> = {
     waitingPermission: 'Чекає дозволу: {a}',
     probablyPermission: 'Ймовірно, чекає дозволу: {a}',
     waitingFor: 'Чекає на тебе: {a}',
+    limitHit: 'Уперлася в ліміт: {a}',
     subagentsWorking: 'Працюють субагенти: {a}',
   },
 };
@@ -129,6 +131,10 @@ const NOTIFY: Record<Lang, Record<string, string>> = {
     contextHigh: '{p}: context {pct}% full',
     limitHigh: 'Subscription limit ({w}): {pct}% used',
     limitForecast: 'The {w} limit will run out around {time} — {left} before the reset ({pct}% used now)',
+    limitHit: '{p} hit the {w} limit: it resets at {time}',
+    limitHitText: '{p} hit a usage limit: {text}',
+    cacheExpiring: '{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again',
+    tokK: '{n}K',
     durHM: '{h} h {m} min',
     durM: '{m} min',
     w5h: '5 h',
@@ -149,6 +155,10 @@ const NOTIFY: Record<Lang, Record<string, string>> = {
     contextHigh: '{p}: контекст заповнено на {pct}%',
     limitHigh: 'Ліміт підписки ({w}): використано {pct}%',
     limitForecast: 'Ліміт {w} вичерпається близько {time} — за {left} до скидання (зараз {pct}%)',
+    limitHit: '{p} уперлася в ліміт ({w}): скидання о {time}',
+    limitHitText: '{p} уперлася в ліміт: {text}',
+    cacheExpiring: '{p}: кеш промптів скинеться о {time}; наступний хід запише {tok} контексту заново',
+    tokK: '{n} тис.',
     durHM: '{h} год {m} хв',
     durM: '{m} хв',
     w5h: '5 год',
@@ -280,8 +290,8 @@ export function detailText(lang: Lang) {
 
 /** Generic API error messages. */
 const ERRORS = {
-  en: { badSession: 'Invalid session id', notFound: 'Session not found', getOnly: 'GET only', unknownRoute: 'Unknown route', tooLarge: 'Request too large', forbidden: 'Only a local page can change settings', jsonOnly: 'Send JSON (content-type: application/json)', badJson: 'Invalid JSON', skillNotFound: 'No such skill or file' },
-  uk: { badSession: 'Некоректний id сесії', notFound: 'Сесію не знайдено', getOnly: 'Лише GET', unknownRoute: 'Невідомий маршрут', tooLarge: 'Завеликий запит', forbidden: 'Змінювати налаштування може лише локальна сторінка', jsonOnly: 'Надішли JSON (content-type: application/json)', badJson: 'Некоректний JSON', skillNotFound: 'Немає такого скіла чи файлу' },
+  en: { badSession: 'Invalid session id', notFound: 'Session not found', getOnly: 'GET only', unknownRoute: 'Unknown route', tooLarge: 'Request too large', forbidden: 'Only a local Clorbit page can do this', jsonOnly: 'Send JSON (content-type: application/json)', badJson: 'Invalid JSON', skillNotFound: 'No such skill or file', badProc: 'Send { pid, start, pids } of a listed process' },
+  uk: { badSession: 'Некоректний id сесії', notFound: 'Сесію не знайдено', getOnly: 'Лише GET', unknownRoute: 'Невідомий маршрут', tooLarge: 'Завеликий запит', forbidden: 'Це може зробити лише локальна сторінка Clorbit', jsonOnly: 'Надішли JSON (content-type: application/json)', badJson: 'Некоректний JSON', skillNotFound: 'Немає такого скіла чи файлу', badProc: 'Надішли { pid, start, pids } процесу зі списку' },
 };
 
 export function errorText(lang: Lang) {

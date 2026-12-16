@@ -1,6 +1,7 @@
 // Clorbit HTTP server: REST + SSE, bound to 127.0.0.1 only.
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { attribution, overview, parseRange, sessions } from './analytics';
 import { INSIGHT_PAGES, type AboutInfo, type InsightPage } from '../shared/api';
@@ -26,6 +27,7 @@ import { skillInventory } from './skills';
 import { skillDetail, skillFile, skillsReport } from './skills-api';
 import { Store } from './store';
 import { TerminalLocator } from './terminal';
+import { ProcsScanner } from './procs';
 import { setSessionNames } from './titles';
 
 const t0 = Date.now();
@@ -53,6 +55,28 @@ const terminals = new TerminalLocator();
 // A pid can be reused by a later session: the cache key includes when the session started.
 const termKey = (pid: { pid: number; startedAt: number | null }) => `${pid.pid}:${pid.startedAt ?? ''}`;
 live.terminalOf = (pid) => terminals.describe(pid.pid, settings.get().terminal.app, termKey(pid));
+// Processes started by sessions. Listing is passive; a stop happens only for the user's confirmed request.
+let projectsCache: { at: number; map: Map<string, string> } | null = null;
+const procs = new ProcsScanner({
+  dataDir: DATA_DIR,
+  live: () => live.snapshot('en').sessions
+    .filter((s) => s.alive && s.pid != null && s.source !== 'cowork')
+    .map((s) => ({ pid: s.pid!, id: s.sessionId, title: s.title, project: s.project })),
+  projects: () => {
+    const now = Date.now();
+    if (projectsCache && now - projectsCache.at < 60_000) return projectsCache.map;
+    const map = new Map<string, string>();
+    const home = os.homedir();
+    for (const f of store.files.values()) {
+      if (f.agentId !== null || !f.cwd || f.cwd === home || f.cwd === '/' || now - f.lastTs > 30 * 86_400_000) continue;
+      map.set(f.cwd, path.basename(f.cwd));
+    }
+    projectsCache = { at: now, map };
+    return map;
+  },
+  log: (m) => console.log(m),
+});
+live.procsCount = () => procs.counts();
 const systemNotifier = new SystemNotifier();
 new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
 
@@ -188,6 +212,18 @@ const server = http.createServer(async (req, res) => {
       const rel = typeof body?.rel === 'string' ? body.rel : undefined;
       return json(res, 200, await openSkillFile(def, { action, rel }, settings.get().editor.app));
     }
+    if (req.method === 'POST' && p === '/api/procs/stop') {
+      // Stops a process group the user confirmed in the UI. A local page only, JSON only; the server checks that the
+      // pid is on its own list and still has the same start time (a reused pid is refused).
+      if (!localOrigin(req)) return json(res, 403, { error: err.forbidden });
+      if (!String(req.headers['content-type'] ?? '').includes('application/json')) return json(res, 415, { error: err.jsonOnly });
+      let body: any;
+      try { body = JSON.parse(await readBody(req, 4_000)); } catch { return json(res, 400, { error: err.badJson }); }
+      const pid = Number(body?.pid), start = Number(body?.start);
+      const pids = Array.isArray(body?.pids) ? body.pids.map(Number).filter((n: number) => Number.isInteger(n) && n > 1).slice(0, 500) : [];
+      if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(start) || start <= 0 || !pids.length) return json(res, 400, { error: err.badProc });
+      return json(res, 200, await procs.stopGroup(pid, start, pids));
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: err.getOnly });
     if (p === '/api/health') return json(res, 200, { app: 'clorbit', version: VERSION, pid: process.pid, port: PORT, dataDir: DATA_DIR, uptimeMs: Date.now() - t0 });
     if (p === '/api/live') return json(res, 200, live.snapshot(lang));
@@ -257,6 +293,7 @@ const server = http.createServer(async (req, res) => {
         limits: () => forecaster.get(readLimits().limits),
       }));
     }
+    if (p === '/api/procs') return json(res, 200, await procs.report(lang));
     if (p === '/api/limits/history') { const r = parseTsRange(url.searchParams); return json(res, 200, limitsLog.history(r.from, r.to)); }
     if (p === '/api/limits/forecast') return json(res, 200, forecaster.get(readLimits().limits));
     if (p === '/api/debug/scan') return json(res, 200, { ...store.stats, files: store.files.size, archived: store.missing.size, hooksRecent: hooks.recent.slice(-20), uptimeMs: Date.now() - t0, db: dbHealth() });
@@ -293,6 +330,7 @@ server.listen(PORT, HOST, () => {
   if (lock) try { fs.rmSync(lock, { force: true }); } catch { /* the CLI cleans up stale locks */ }
   console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
   live.start();
+  procs.start();
   hookLog.start();
   limitsLog.start();
   store.coldScan().then(() => {
@@ -303,6 +341,7 @@ server.listen(PORT, HOST, () => {
 
 const shutdown = () => {
   live.stop();
+  procs.stop();
   limitsLog.stop();
   try { hookLog.stop(); store.saveNow(); db?.close(); } catch { /* ignore on shutdown */ }
   for (const c of clients.keys()) c.end();

@@ -1,7 +1,7 @@
 // Notification detection: turns live snapshots and live events into "notify the user" events.
 // Pure and deterministic (time comes from the inputs), shared by the web app (sound, browser
 // notifications, toasts) and the server (system notifications).
-import type { AgentNode, ClorbitEvent, Limits, LimitsForecast, NotifyEventType, SessionStatus } from './api';
+import type { AgentNode, ClorbitEvent, Limits, LimitsForecast, NotifyEventType, SessionCache, SessionLimitHit, SessionStatus } from './api';
 import { forecastWarns } from './forecast';
 
 /** The part of a LiveSession the detector needs. */
@@ -17,6 +17,9 @@ export interface DetectSession {
   root?: AgentNode;
   /** Automated runs (claude -p, SDK, CI) notify only when `includeAutomated` says so. */
   kind?: 'interactive' | 'automated';
+  /** Drives `cache_expiring` and `limit_hit` (LiveSession.cache / limitHit). */
+  cache?: SessionCache | null;
+  limitHit?: SessionLimitHit | null;
 }
 
 export interface DetectSnapshot {
@@ -42,8 +45,13 @@ export interface NotifyEvent {
   /** context_high / limit_high: the fill in percent; limit_high: which window. */
   pct?: number;
   window?: '5h' | '7d';
-  /** limit_forecast: the projected time of reaching 100% and the window's reset time. */
+  /** limit_forecast: the projected time of reaching 100% and the window's reset time;
+   *  cache_expiring: when the cache expires (at); limit_hit: the window's reset time, when known. */
   at?: number;
+  /** cache_expiring: the context the next turn would write again. */
+  tokens?: number | null;
+  /** limit_hit: Claude Code's own message. */
+  text?: string;
   resetsAt?: number;
   /** How many events were merged into this one (bursts of finished subagents). */
   count?: number;
@@ -58,6 +66,10 @@ export interface DetectResult {
 export const CONTEXT_HIGH = 0.85;
 export const CONTEXT_REARM = 0.75;
 export const LIMIT_HIGH = 80;
+/** cache_expiring: warn this long before the cache expires, only for the 1 h cache and a context worth keeping. */
+export const CACHE_WARN_MS = 5 * 60_000;
+export const CACHE_WARN_MIN_TTL = 30 * 60_000;
+export const CACHE_WARN_MIN_TOKENS = 50_000;
 export const LIMIT_REARM = 75;
 
 /** Identifies a window by its reset time. Reset times jitter by a few seconds between captures: round to the minute. */
@@ -67,6 +79,15 @@ function resetKey(at: number | null | undefined): string {
 
 /** Two reset times of the same 5 h window (they jitter between captures). */
 const sameWindow = (a: number | null, b: number) => a != null && Math.abs(a - b) <= 10 * 60_000;
+
+/** An idle or waiting session whose 1 h cache, holding a context worth keeping, expires within CACHE_WARN_MS. */
+export function cacheWarns(s: DetectSession, now: number): boolean {
+  const c = s.cache;
+  if (!c || !s.alive || (s.status !== 'idle' && s.status !== 'waiting') || s.limitHit) return false;
+  if (c.ttlMs < CACHE_WARN_MIN_TTL || (s.contextTokens ?? 0) < CACHE_WARN_MIN_TOKENS) return false;
+  const left = c.expiresAt - now;
+  return left > 0 && left <= CACHE_WARN_MS;
+}
 
 /** Status reason code → what the session waits for. */
 export function waitKind(code: string | null | undefined): WaitKind {
@@ -85,6 +106,9 @@ interface SessState {
   waitNotified: boolean;
   ctxNotified: boolean;
   automated: boolean;
+  /** `cache.at` of the cache already warned about; `limitHit.at` of the limit hit already notified. */
+  cacheNotified: number | null;
+  limitNotified: number | null;
 }
 
 type StatusEvent = Extract<ClorbitEvent, { kind: 'status' }>;
@@ -101,6 +125,9 @@ type StatusEvent = Extract<ClorbitEvent, { kind: 'status' }>;
  * - a subscription window crossing 80% (once per window, identified by its reset time);
  * - the forecast saying the 5 h window runs out more than 20 min before its reset with at least medium
  *   confidence (once per window; no re-arm, so a forecast that wobbles around the threshold rings once).
+ * - a session's request refused by a subscription limit (once per hit; the turn's end is then not "answer ready");
+ * - an idle or waiting session's 1 h prompt cache expiring within 5 min while it holds ≥ 50K tokens of context
+ *   (once per cache: the next API call refreshes it and re-arms).
  * A snapshot older than the latest status event of a session does not override that status.
  */
 export class NotifyDetector {
@@ -145,6 +172,7 @@ export class NotifyDetector {
         this.sessions.set(s.sessionId, {
           status: s.status, statusTs: now, alive: s.alive, project: s.project, code: s.statusCode ?? null, arg: s.statusArg ?? null,
           waitNotified: s.status === 'waiting', ctxNotified: fill > CONTEXT_HIGH, automated: s.kind === 'automated',
+          cacheNotified: cacheWarns(s, now) ? s.cache!.at : null, limitNotified: s.limitHit?.at ?? null,
         });
       }
       for (const w of ['5h', '7d'] as const) {
@@ -162,7 +190,7 @@ export class NotifyDetector {
       let st = this.sessions.get(s.sessionId);
       if (!st) {
         // A session that appeared after the baseline starts from "idle" so a first "waiting" still notifies.
-        st = { status: 'idle', statusTs: 0, alive: s.alive, project: s.project, code: null, arg: null, waitNotified: false, ctxNotified: false, automated: s.kind === 'automated' };
+        st = { status: 'idle', statusTs: 0, alive: s.alive, project: s.project, code: null, arg: null, waitNotified: false, ctxNotified: false, automated: s.kind === 'automated', cacheNotified: null, limitNotified: null };
         this.sessions.set(s.sessionId, st);
       }
       st.alive = s.alive;
@@ -174,6 +202,18 @@ export class NotifyDetector {
         st.ctxNotified = true;
         res.events.push({ type: 'context_high', ts: now, sessionId: s.sessionId, project: st.project, pct: Math.round(fill * 100) });
       } else if (fill < CONTEXT_REARM) st.ctxNotified = false;
+      if (cacheWarns(s, now) && st.cacheNotified !== s.cache!.at && this.notifies(st)) {
+        st.cacheNotified = s.cache!.at;
+        res.events.push({ type: 'cache_expiring', ts: now, sessionId: s.sessionId, project: st.project, at: s.cache!.expiresAt, tokens: s.contextTokens });
+      }
+      const hit = s.limitHit;
+      if (hit && st.limitNotified !== hit.at && this.notifies(st)) {
+        st.limitNotified = hit.at;
+        res.events.push({
+          type: 'limit_hit', ts: now, sessionId: s.sessionId, project: st.project, text: hit.text,
+          ...(hit.window ? { window: hit.window } : {}), ...(hit.resetsAt ? { at: hit.resetsAt } : {}),
+        });
+      }
     }
     for (const [sid, st] of this.sessions) {
       if (present.has(sid)) continue;
@@ -253,7 +293,8 @@ export class NotifyDetector {
     if (status === 'waiting' && !st.waitNotified) {
       st.waitNotified = true;
       res.events.push({ type: 'session_waiting', ts, sessionId: sid, project: st.project, wait: waitKind(code), tool: arg });
-    } else if (prev === 'working' && status === 'idle') {
+    } else if (prev === 'working' && status === 'idle' && code !== 'limitHit') {
+      // A turn cut short by a limit is not an answer: limit_hit tells about it.
       res.events.push({ type: 'session_done', ts, sessionId: sid, project: st.project });
     }
   }

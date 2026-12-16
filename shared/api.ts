@@ -74,9 +74,97 @@ export interface LiveSession {
    *  project the folder it was given or 'Cowork'; it has no process, so it is live while recently active).
    *  Absent for Claude Code's own sessions. */
   source?: SessionSource;
+  /** Additive (0.10+): the prompt cache of the main agent; only for live Claude Code sessions with a known last call. */
+  cache?: SessionCache | null;
+  /** Additive (0.10+): the latest request hit a subscription limit and nothing succeeded since. */
+  limitHit?: SessionLimitHit | null;
 }
 
 export type SessionSource = 'cowork';
+
+/** Additive (0.10+): the prompt cache of a live session's main agent. Every API call refreshes it; after `ttlMs`
+ *  without one it expires and the next turn writes the whole context again. */
+export interface SessionCache {
+  /** The main agent's last API call (epoch ms). */
+  at: number;
+  /** 3 600 000 (the 1 h cache Claude Code uses on subscriptions) or 300 000 (5 min). */
+  ttlMs: number;
+  expiresAt: number;
+  /** The context the next turn would have to write again if the cache expired (LiveSession.contextTokens). */
+  tokens: number | null;
+  /** The TTL is a guess from the plan (no cache write seen yet in this transcript). */
+  estimated: boolean;
+}
+
+/** Additive (0.10+): the session's latest request was refused by a subscription limit (HTTP 429 from Claude Code). */
+export interface SessionLimitHit {
+  at: number;
+  /** Claude Code's own message, e.g. "You've hit your weekly limit · resets 5am (Europe/Kiev)". */
+  text: string;
+  /** Which window, from the message; null when it does not say. */
+  window: '5h' | '7d' | null;
+  /** The window's reset time from the status-line capture, when known and later than the hit. */
+  resetsAt: number | null;
+}
+
+// ---------- Processes started by sessions ----------
+
+/** active: the session is alive and the process is under its `claude`; detached: the session is alive but the
+ *  process left its tree; closed: the session that started it has ended; unknown: no session is known. */
+export type ProcState = 'active' | 'detached' | 'closed' | 'unknown';
+
+export interface ProcNode { pid: number; name: string; depth: number }
+
+/** One row of the Processes page: a root process started by a session's Bash tool (or an orphan in a project
+ *  folder) together with all its descendants. */
+export interface ProcGroup {
+  pid: number;
+  /** Start time of the root process (epoch ms): together with the pid it identifies the process for a stop. */
+  start: number;
+  /** The command Claude ran (taken out of Claude Code's Bash wrapper), else the root's command. */
+  label: string;
+  /** Kind and tool: 'Node.js · vite (run dev)', 'Python · http.server', 'shell · waits for out.png'. */
+  what: string;
+  /** The process that does the work (the one listening on a port, else the deepest non-shell one). */
+  mainCommand: string;
+  tree: ProcNode[];
+  pids: number[];
+  cwd: string | null;
+  /** 'clorbit', 'clorbit/web', 'clorbit ⑂ agent-abf0' (a worktree), or a ~-relative path. */
+  where: string;
+  project: string | null;
+  state: ProcState;
+  session: { id: string; title: string | null; project: string | null } | null;
+  ports: number[];
+  rssMb: number;
+  cpu: number;
+}
+
+/** GET /api/procs. `supported` is false on platforms without `ps` (Windows). */
+export interface ProcsReport {
+  scannedAt: number;
+  supported: boolean;
+  groups: ProcGroup[];
+}
+
+/** POST /api/procs/stop. Only a group from the current list, with the same root pid and start time, is stopped. */
+export interface ProcStopRequest {
+  pid: number;
+  start: number;
+  /** The pids shown in the confirmation: only these (still in the group) are signalled. */
+  pids: number[];
+}
+export interface ProcStopResult {
+  ok: boolean;
+  /** How many processes were signalled. */
+  stopped: number;
+  /** Pids still alive after SIGKILL (normally empty). */
+  survivors: number[];
+  error?: 'gone' | 'not-listed' | 'unsupported' | 'failed';
+}
+
+/** Counters for the Processes tab (LiveSnapshot.procs). */
+export interface ProcsCount { total: number; orphaned: number }
 
 // ---------- Terminals ("Open in terminal") ----------
 
@@ -216,6 +304,9 @@ export interface LiveSnapshot {
   statuslineCapture: boolean;
   /** Additive (0.7+): the Claude desktop app's Cowork sessions were found (the galaxy then offers its Cowork switch). */
   cowork?: boolean;
+  /** Additive (0.10+): processes started by sessions, from the last background scan (null before the first one
+   *  or where processes cannot be listed). */
+  procs?: ProcsCount | null;
   scan: { done: boolean; filesTotal: number; filesDone: number };
 }
 
@@ -631,9 +722,11 @@ export type NotifyEventType =
   | 'compaction'
   | 'context_high'      // context fill crossed 85%
   | 'limit_high'        // subscription 5 h or 7 d window crossed 80%
-  | 'limit_forecast';   // the forecast says the 5 h window runs out well before its reset
+  | 'limit_forecast'    // the forecast says the 5 h window runs out well before its reset
+  | 'limit_hit'         // a session's request was refused by a subscription limit (0.10+)
+  | 'cache_expiring';   // an idle or waiting session's 1 h prompt cache expires in 5 min (0.10+)
 
-export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast'];
+export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast', 'limit_hit', 'cache_expiring'];
 
 export type NotifyChannel = 'sound' | 'browser' | 'toast' | 'system';
 
@@ -696,6 +789,8 @@ export const DEFAULT_SETTINGS: Settings = {
     context_high: rule(false, false, false),
     limit_high: rule(false, false, false),
     limit_forecast: rule(true, false, true),
+    limit_hit: rule(true, true, true),
+    cache_expiring: rule(false, true, true, true),
   },
   sound: { enabled: true, volume: 0.6, theme: 'orbit' },
   dnd: { enabled: false, quietHours: { enabled: false, from: '22:00', to: '08:00' }, mutedUntil: null },
@@ -722,7 +817,7 @@ export interface AboutInfo {
   editors?: EditorApp[];
 }
 
-// Endpoints (all GET except /api/hook, PUT /api/settings, POST /api/notify/test and the POSTs to sessions and skills). Every GET accepts `lang=en|uk` (default en):
+// Endpoints (all GET except /api/hook, PUT /api/settings, POST /api/notify/test and the POSTs to sessions, skills and procs). Every GET accepts `lang=en|uk` (default en):
 //   /api/health                                 → HealthInfo (identifies a running Clorbit; used by the CLI)
 //   /api/live                                   → LiveSnapshot
 //   /api/events                                 → SSE, each message is data: ClorbitEvent (& EventContext)
@@ -751,6 +846,9 @@ export interface AboutInfo {
 //   /api/skills/:id/file?rel=                   → SkillFileText (rel must be one of the skill's files)
 //   POST /api/skills/:id/open                  → SkillOpenResult (body SkillOpenRequest; a local page only)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
+//   /api/procs                                  → ProcsReport (processes started by sessions; macOS and Linux)
+//   POST /api/procs/stop                        → ProcStopResult (body ProcStopRequest; a local page only; sent only
+//                                                 after the user confirmed the stop in the UI)
 
 /** GET /api/health — cheap identity check used by `clorbit status|start|stop`. */
 export interface HealthInfo {

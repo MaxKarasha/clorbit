@@ -163,6 +163,11 @@ export class MockFeed {
     } else {
       s.kind = 'interactive';
       s.entrypoint = 'cli';
+      // The 1 h prompt cache: an idle session close to its expiry, a waiting one a few minutes in.
+      if (d.alive) {
+        const at = now - (d.status === 'idle' ? 53 : d.status === 'waiting' ? 4 : 0) * 60e3;
+        s.cache = { at, ttlMs: 3_600_000, expiresAt: at + 3_600_000, tokens: s.contextTokens, estimated: false };
+      }
     }
     s.tokens24h = sum(s.tokens);
     s.subagentsTotal = d.finished;

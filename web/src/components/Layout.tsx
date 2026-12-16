@@ -17,6 +17,7 @@ export const NAV: { path: string; labelKey: MsgKey }[] = [
   { path: '/analytics/subagents', labelKey: 'nav.subagents' },
   { path: '/analytics/context', labelKey: 'nav.context' },
   { path: '/analytics/sessions', labelKey: 'nav.sessions' },
+  { path: '/processes', labelKey: 'nav.processes' },
   { path: '/insights', labelKey: 'nav.insights' },
 ];
 
@@ -79,7 +80,8 @@ function ScanBanner() {
 
 export default function AnalyticsLayout({ children }: { children: ReactNode }) {
   const route = useRoute();
-  const { demo, offline, checking, retryServer } = useData();
+  const { demo, offline, checking, retryServer, live } = useData();
+  const orphans = live?.procs?.orphaned ?? 0;
   const active = route.path.startsWith('/session/') ? '/analytics/sessions' : route.path;
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -112,6 +114,9 @@ export default function AnalyticsLayout({ children }: { children: ReactNode }) {
           {NAV.map((n) => (
             <a key={n.path} href={href(n.path, { project: null })} className={cx('tab', active === n.path && 'is-active')} aria-current={active === n.path ? 'page' : undefined}>
               {t(n.labelKey)}
+              {n.path === '/processes' && orphans > 0 && (
+                <span className="tab__badge mono" title={t('nav.processesBadge', { n: orphans })}>{orphans}</span>
+              )}
             </a>
           ))}
         </div>

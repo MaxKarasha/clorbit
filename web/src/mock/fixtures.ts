@@ -758,6 +758,7 @@ export function mockLive(simulateScan: boolean): LiveSnapshot {
     plan: MOCK_PLAN,
     hooksInstalled: false,
     statuslineCapture: true,
+    procs: { total: 5, orphaned: 2 },
     scan: { done: filesDone >= total, filesTotal: total, filesDone },
   };
 }

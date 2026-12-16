@@ -146,6 +146,8 @@ export function sessionStatus(
     const p = pend.find((x) => x.ts === oldest)!;
     return { status: 'waiting', reason: { k: 'probablyPermission', a: p.name } };
   }
+  // A request refused by a subscription limit ends the turn: nothing runs until the window resets.
+  if (main.limitHit && pidStatus !== 'busy' && !pend.length && tree.working === 0) return { status: 'idle', reason: { k: 'limitHit', a: main.limitHit.text } };
   if (now - main.lastTs < WORKING_MS) return { status: 'working', reason: main.carry.lastTool && pend.length ? { k: 'running', a: main.carry.lastTool } : { k: 'working' } };
   if (tree.working > 0) return { status: 'working', reason: { k: 'subagentsWorking', a: tree.working } };
   if (pend.length) return { status: 'working', reason: { k: 'running', a: pend[pend.length - 1].label } };

@@ -23,12 +23,14 @@ const StartupContext = lazy(() => import('./pages/StartupContext'));
 const Sessions = lazy(() => import('./pages/Sessions'));
 const SessionPage = lazy(() => import('./pages/SessionPage'));
 const Insights = lazy(() => import('./pages/Insights'));
+const Processes = lazy(() => import('./pages/Processes'));
 
 function AnalyticsRoute() {
   const { parts } = useRoute();
   let page;
   if (parts[0] === 'session' && parts[1]) page = <SessionPage key={parts[1]} id={parts[1]} />;
   else if (parts[0] === 'insights') page = <Insights />;
+  else if (parts[0] === 'processes') page = <Processes />;
   else if (parts[0] === 'analytics') {
     switch (parts[1] ?? 'overview') {
       case 'overview':

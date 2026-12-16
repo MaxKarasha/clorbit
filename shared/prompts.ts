@@ -45,7 +45,7 @@ export function shq(s: string): string {
 
 const TEXT = {
   en: {
-    intro: 'Clorbit (a read-only dashboard over my Claude Code sessions) suggests a change to my Claude Code setup.',
+    intro: 'Clorbit (a local dashboard over my Claude Code sessions that changes nothing itself) suggests a change to my Claude Code setup.',
     found: 'What it found:',
     estimates: 'Its numbers are estimates from my session history. If what you see on disk differs (already disabled, folder missing), trust the disk and tell me.',
     itemsAll: 'Please make these changes:',

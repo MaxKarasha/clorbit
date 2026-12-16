@@ -5,6 +5,7 @@ import { demoValue } from '../lib/demo';
 import { mockAttribution, mockInsights, mockLive, mockOverview, mockSessionDetail, mockSessions } from './fixtures';
 import { mockAbout, mockLimits, mockLimitsHistory } from './limits';
 import { mockReplay } from './replay';
+import { mockProcs } from './procs';
 import { mockAgentChanges } from './changes';
 import { mockSkillDetail, mockSkillFile, mockSkills } from './skills';
 
@@ -61,6 +62,7 @@ export function mockResolve(path: string): unknown {
   }
   if (p === '/api/limits/forecast') return mockLimits().forecast;
   if (p === '/api/about') return mockAbout();
+  if (p === '/api/procs') return mockProcs();
   if (p === '/api/limits/history') {
     const now = Date.now();
     const to = tsOf(q.get('to'), true, now);

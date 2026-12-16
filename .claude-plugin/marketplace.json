@@ -1,6 +1,6 @@
 {
   "name": "clorbit",
-  "description": "Clorbit — a local, read-only dashboard for your Claude Code sessions.",
+  "description": "Clorbit — a local dashboard for your Claude Code sessions that only shows and acts only on your click.",
   "owner": { "name": "Maksym Karasha" },
   "plugins": [
     {

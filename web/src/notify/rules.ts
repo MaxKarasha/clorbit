@@ -3,7 +3,7 @@ import type { NotifyEventType, Settings } from '@shared/api';
 import type { NotifyEvent } from '@shared/notify';
 import { isSilenced } from '@shared/settings';
 import { t, type MsgKey } from '../i18n';
-import { fmtDuration, fmtTime } from '../lib/format';
+import { fmtDuration, fmtTime, fmtTokens } from '../lib/format';
 
 export interface ChannelContext {
   now: number;
@@ -62,6 +62,12 @@ export function notifyBody(ev: NotifyEvent): string {
         left: ev.at && ev.resetsAt ? fmtDuration(ev.resetsAt - ev.at) : '—',
         pct: ev.pct ?? 0,
       });
+    case 'limit_hit':
+      return ev.at && ev.window
+        ? t('nb.limitHit', { p, w: t(ev.window === '7d' ? 'nb.w7d' : 'nb.w5h'), time: fmtTime(ev.at) })
+        : t('nb.limitHitText', { p, text: ev.text ?? '' });
+    case 'cache_expiring':
+      return t('nb.cacheExpiring', { p, time: ev.at ? fmtTime(ev.at) : '—', tok: fmtTokens(ev.tokens ?? 0) });
   }
 }
 
@@ -77,6 +83,8 @@ export const EVENT_COLOR: Record<NotifyEventType, string> = {
   context_high: '#ff6fb0',
   limit_high: '#e6e36a',
   limit_forecast: '#ffd36e',
+  limit_hit: '#ff6b6b',
+  cache_expiring: '#7fd4ff',
 };
 
 // ---------- toasts ----------

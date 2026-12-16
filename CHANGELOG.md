@@ -2,6 +2,19 @@
 
 All notable changes to Clorbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Processes.** A new **Processes** tab lists what your sessions started and left running — dev servers, watchers, wait loops — with what each is, where it runs, which session started it (and whether it is still alive), ports, age, memory and CPU; the tab counts the ones whose session has ended. **Stop** asks for confirmation, then stops the whole process tree (SIGTERM, SIGKILL after 3 s). The server stops only a group from its own list whose pid still has the same start time. macOS and Linux. Ported from `cdp procs`.
+- **Prompt-cache timer.** A session that is not working shows in its galaxy panel how long its prompt cache lasts (1 h on subscriptions, 5 min with an API key), and once it has expired, how much context the next turn writes again. A new notification, **Cache expiring**, warns 5 minutes before a 1-hour cache with 50K+ tokens of context expires.
+- **Limit hits.** A request refused by a subscription limit (Claude Code's "You've hit your … limit") is now seen: the session's status says so, its panel shows the window and when it resets, and the new **Hit a limit** notification fires once per hit. Such a turn is no longer reported as "Answer ready".
+
+### Changed
+
+- **Clorbit only shows.** The "read-only dashboard" wording is replaced: Clorbit does nothing on its own, and each action (open a terminal, open a file, stop a process) runs only when you press its button; stopping asks first. It still never writes to `~/.claude`.
+- Transcript summaries are re-read once (summary v12) to pick up the prompt-cache TTL and limit hits.
+
 ## 0.9.0
 
 ### Added

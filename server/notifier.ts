@@ -115,6 +115,12 @@ export function notificationBody(ev: NotifyEvent, lang: Lang): string {
       left: ev.at && ev.resetsAt ? durationText(ev.resetsAt - ev.at, lang) : '—',
       pct: ev.pct ?? 0,
     });
+    case 'limit_hit': return ev.at && ev.window
+      ? notifyText(lang, 'limitHit', { p, w: notifyText(lang, ev.window === '7d' ? 'w7d' : 'w5h'), time: clockText(ev.at) })
+      : notifyText(lang, 'limitHitText', { p, text: ev.text ?? '' });
+    case 'cache_expiring': return notifyText(lang, 'cacheExpiring', {
+      p, time: ev.at ? clockText(ev.at) : '—', tok: notifyText(lang, 'tokK', { n: Math.round((ev.tokens ?? 0) / 1000) }),
+    });
   }
 }
 

@@ -552,6 +552,46 @@ function PanelClose({ onClose }: { onClose: () => void }) {
 /** A pinned body (act unpins it) or one just unpinned (act pins it back where it was). */
 type PinState = { pinned: boolean; act: () => void };
 
+/** Re-renders every `ms` so countdowns move between snapshots. */
+function useClock(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return now;
+}
+
+const hhmm = (ts: number) => new Date(ts).toTimeString().slice(0, 5);
+
+/** The prompt cache of a session that is not working: how long it lasts, or what its expiry will cost. */
+function CacheLine({ s }: { s: LiveSession }) {
+  const now = useClock(15_000);
+  const c = s.cache;
+  if (!c || !s.alive || s.status === 'working' || s.limitHit) return null;
+  const tok = fmtTok(c.tokens ?? 0);
+  const left = c.expiresAt - now;
+  const note = c.estimated ? t('gx.cache.estimated') : '';
+  if (left <= 0) return <div className="gx-cache gx-cache--expired">{t('gx.cache.expired', { ago: fmtAgo(c.expiresAt, now), tok })}{note}</div>;
+  const frac = Math.min(1, left / c.ttlMs);
+  return (
+    <div className={`gx-cache${left < 10 * 60_000 ? ' gx-cache--soon' : ''}`} title={t('gx.cache.leftTitle', { time: hhmm(c.expiresAt), tok }) + note}>
+      <span>{t('gx.cache.left', { left: fmtDur(left) })}</span>
+      <i className="gx-cache__bar"><i style={{ width: `${frac * 100}%` }} /></i>
+    </div>
+  );
+}
+
+/** A request refused by a subscription limit: which window and when it resets. */
+function LimitLine({ s }: { s: LiveSession }) {
+  const now = useClock(30_000);
+  const h = s.limitHit!;
+  const text = h.resetsAt && h.window
+    ? t('gx.limit.reset', { w: t(h.window === '7d' ? 'gx.limit.w7d' : 'gx.limit.w5h'), time: hhmm(h.resetsAt), left: fmtDur(Math.max(0, h.resetsAt - now)) })
+    : t('gx.limit.text', { text: h.text });
+  return <div className="gx-reason gx-reason--limit" title={h.text}>{text}</div>;
+}
+
 /** "Pinned here · Unpin" under a pinned body's panel header; "Unpinned · Pin back" right after an unpin. */
 function PinRow({ pin }: { pin: PinState }) {
   return (
@@ -578,7 +618,8 @@ export function SessionPanel({ s, eng, onAgent, pin, onClose, now, replay = fals
         <div className="gx-meta">{prettyModel(s.model)}{s.effort && <> · {t('gx.panel.effort')} <b>{s.effort}</b></>}{s.gitBranch && <> · {s.gitBranch}</>}{s.kind === 'automated' && <> · <span className="gx-kind">{t('gx.panel.automatedRun')}</span></>}{isCowork(s) && <> · <span className="gx-kind" title={t('gx.panel.coworkTitle')}>Cowork</span></>}</div>
       </div>
       {pin && <PinRow pin={pin} />}
-      {s.statusReason && <div className={`gx-reason ${s.status}`}>{s.statusReason}</div>}
+      {!replay && s.limitHit ? <LimitLine s={s} /> : s.statusReason && <div className={`gx-reason ${s.status}`}>{s.statusReason}</div>}
+      {!replay && <CacheLine s={s} />}
       {!replay && s.alive && !isCowork(s) && <TerminalButton sessionId={s.sessionId} info={s.terminal} className={s.status === 'waiting' ? 'gx-btn primary' : 'gx-btn'} />}
       {s.root.lastText && <blockquote className="gx-quote">{quote(s.root.lastText, 220)}</blockquote>}
       <div className="gx-grid">

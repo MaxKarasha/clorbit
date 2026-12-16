@@ -2,7 +2,7 @@
   "name": "clorbit",
   "private": true,
   "version": "0.9.0",
-  "description": "Your Claude Code agents, in orbit — a local, read-only dashboard over Claude Code sessions.",
+  "description": "Your Claude Code agents, in orbit — a local dashboard over Claude Code sessions that only shows and acts only on your click.",
   "license": "MIT",
   "author": "Maksym Karasha",
   "repository": {
