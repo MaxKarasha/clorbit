@@ -239,3 +239,28 @@ describe('limit hits and expiring caches', () => {
     ])).events.filter((e) => e.type === 'cache_expiring')).toEqual([]);
   });
 });
+
+describe('NotifyDetector: duplicate skills', () => {
+  const dup = (name: string, copies: string[]) => ({ name, copies, sessionId: 's1', project: 'proj', at: 0 });
+  const withDups = (now: number, dups: ReturnType<typeof dup>[], done = true): DetectSnapshot => ({ ...snap(now, []), skillDuplicates: dups, scan: { done } });
+
+  it('names already listed twice at the baseline are not news; a new one notifies once', () => {
+    const d = new NotifyDetector();
+    expect(d.onSnapshot(withDups(1000, [dup('a', ['a', 'p:a'])])).events).toEqual([]);
+    expect(d.onSnapshot(withDups(2000, [dup('a', ['a', 'p:a'])])).events).toEqual([]);
+    const r = d.onSnapshot(withDups(3000, [dup('a', ['a', 'p:a']), dup('b', ['b', 'q:b'])]));
+    expect(r.events).toEqual([{ type: 'skill_duplicate', ts: 3000, sessionId: null, project: 'proj', skill: 'b', copies: ['b', 'q:b'] }]);
+    expect(d.onSnapshot(withDups(4000, [dup('b', ['b', 'q:b'])])).events).toEqual([]);
+    // Gone and back (e.g. the last session listing it left the 24 h window): still known, no repeat.
+    d.onSnapshot(withDups(5000, []));
+    expect(d.onSnapshot(withDups(6000, [dup('b', ['b', 'q:b'])])).events).toEqual([]);
+  });
+
+  it('duplicates found while the history scan runs are absorbed silently', () => {
+    const d = new NotifyDetector();
+    d.onSnapshot(withDups(1000, [], false));
+    expect(d.onSnapshot(withDups(2000, [dup('a', ['a', 'p:a'])], false)).events).toEqual([]);
+    expect(d.onSnapshot(withDups(3000, [dup('a', ['a', 'p:a'])], true)).events).toEqual([]);
+    expect(types(d.onSnapshot(withDups(4000, [dup('a', ['a', 'p:a']), dup('c', ['c', 'r:c'])])))).toEqual(['skill_duplicate']);
+  });
+});

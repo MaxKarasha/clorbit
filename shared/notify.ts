@@ -1,7 +1,7 @@
 // Notification detection: turns live snapshots and live events into "notify the user" events.
 // Pure and deterministic (time comes from the inputs), shared by the web app (sound, browser
 // notifications, toasts) and the server (system notifications).
-import type { AgentNode, ClorbitEvent, Limits, LimitsForecast, NotifyEventType, SessionCache, SessionLimitHit, SessionStatus } from './api';
+import type { AgentNode, ClorbitEvent, Limits, LimitsForecast, NotifyEventType, SessionCache, SessionLimitHit, SessionStatus, SkillDuplicate } from './api';
 import { forecastWarns } from './forecast';
 
 /** The part of a LiveSession the detector needs. */
@@ -28,6 +28,10 @@ export interface DetectSnapshot {
   limits: Limits | null;
   /** The limits forecast (LiveSnapshot.limitsForecast); drives `limit_forecast`. */
   limitsForecast?: LimitsForecast | null;
+  /** Skill names listed more than once (LiveSnapshot.skillDuplicates); drives `skill_duplicate`. */
+  skillDuplicates?: SkillDuplicate[];
+  /** While the history scan runs, duplicates found in older sessions are not news. */
+  scan?: { done: boolean };
 }
 
 export type WaitKind = 'permission' | 'input' | 'you';
@@ -55,6 +59,9 @@ export interface NotifyEvent {
   resetsAt?: number;
   /** How many events were merged into this one (bursts of finished subagents). */
   count?: number;
+  /** skill_duplicate: the skill name and its listed keys ('name' = your own, 'plugin:name'). */
+  skill?: string;
+  copies?: string[];
 }
 
 export interface DetectResult {
@@ -127,7 +134,9 @@ type StatusEvent = Extract<ClorbitEvent, { kind: 'status' }>;
  *   confidence (once per window; no re-arm, so a forecast that wobbles around the threshold rings once).
  * - a session's request refused by a subscription limit (once per hit; the turn's end is then not "answer ready");
  * - an idle or waiting session's 1 h prompt cache expiring within 5 min while it holds ≥ 50K tokens of context
- *   (once per cache: the next API call refreshes it and re-arms).
+ *   (once per cache: the next API call refreshes it and re-arms);
+ * - a skill name that a session's skill listing has more than once and that no earlier snapshot had (once per name;
+ *   names already listed twice at the baseline or while the history scan runs are known, not news).
  * A snapshot older than the latest status event of a session does not override that status.
  */
 export class NotifyDetector {
@@ -138,6 +147,8 @@ export class NotifyDetector {
   private forecastNotified: number | null = null;
   private agentTypes = new Map<string, string>();
   private seen = new Map<string, number>(); // dedupe keys → ts
+  /** Skill names already known to be listed more than once. */
+  private dupKnown = new Set<string>();
 
   /** @param includeAutomated read on every decision, so a settings change applies at once. */
   constructor(private includeAutomated: () => boolean = () => false) {}
@@ -181,6 +192,7 @@ export class NotifyDetector {
       }
       const f = snap.limitsForecast?.fiveHour;
       if (f && forecastWarns(f)) this.forecastNotified = f.resetsAt;
+      for (const d of snap.skillDuplicates ?? []) this.dupKnown.add(d.name);
       this.baseline = true;
       return res;
     }
@@ -234,6 +246,12 @@ export class NotifyDetector {
         this.forecastNotified = f.resetsAt;
         res.events.push({ type: 'limit_forecast', ts: now, sessionId: null, project: null, pct: Math.round(f.pct ?? 0), window: '5h', at: f.hitsAt!, resetsAt: f.resetsAt! });
       }
+    }
+    const scanning = snap.scan ? !snap.scan.done : false;
+    for (const d of snap.skillDuplicates ?? []) {
+      if (this.dupKnown.has(d.name)) continue;
+      this.dupKnown.add(d.name);
+      if (!scanning) res.events.push({ type: 'skill_duplicate', ts: now, sessionId: null, project: d.project, skill: d.name, copies: d.copies });
     }
     this.gc(now);
     return res;

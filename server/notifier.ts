@@ -121,7 +121,15 @@ export function notificationBody(ev: NotifyEvent, lang: Lang): string {
     case 'cache_expiring': return notifyText(lang, 'cacheExpiring', {
       p, time: ev.at ? clockText(ev.at) : '—', tok: notifyText(lang, 'tokK', { n: Math.round((ev.tokens ?? 0) / 1000) }),
     });
+    case 'skill_duplicate': return notifyText(lang, 'skillDuplicate', {
+      name: ev.skill ?? '', copies: copyLabels(ev.copies, notifyText(lang, 'ownCopy')),
+    });
   }
+}
+
+/** Where each copy of a duplicate skill comes from: the plugin's name, or `own` for your own skill. */
+export function copyLabels(copies: string[] | undefined, own: string): string {
+  return (copies ?? []).map((k) => (k.includes(':') ? k.slice(0, k.indexOf(':')) : own)).join(', ');
 }
 
 /** Local wall-clock time 'HH:MM' (the server runs on the user's machine, in their time zone). */

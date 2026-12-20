@@ -2,6 +2,12 @@
 
 All notable changes to Clorbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Duplicate skill notification.** When a new session's skill listing has a skill name more than once (a plugin's skill next to your own, or two plugins with one name), Clorbit shows a quiet card once per name; clicking it opens Skills → Tokens with the recommendation. It reads the listing Claude Code already writes at the start of each session: no new hook and no check at install time. On by default as an in-app card only; sound, browser and system notifications can be turned on in Settings. The demo shows one 40 s after it starts.
+
 ## 0.10.0
 
 ### Added

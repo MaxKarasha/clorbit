@@ -41,6 +41,8 @@ export default {
   'ntf.ev.limit_hit.d': 'Запит сесії відхилено через ліміт підписки',
   'ntf.ev.cache_expiring': 'Кеш скидається',
   'ntf.ev.cache_expiring.d': 'Годинний кеш промптів сесії в простої скинеться за 5 хв (контекст від 50 тис.)',
+  'ntf.ev.skill_duplicate': 'Дубль скіла',
+  'ntf.ev.skill_duplicate.d': 'Нова сесія має одну назву скіла в списку кілька разів (наприклад, скіл плагіна поряд із власним)',
 
   'ntf.ch.sound': 'Звук',
   'ntf.ch.browser': 'Браузер',
@@ -167,6 +169,8 @@ export default {
   'nb.limitHit': '{p} уперлася в ліміт ({w}): скидання о {time}',
   'nb.limitHitText': '{p} уперлася в ліміт: {text}',
   'nb.cacheExpiring': '{p}: кеш промптів скинеться о {time}; наступний хід запише {tok} контексту заново',
+  'nb.skillDuplicate': '{name} тепер є в списку скілів кілька разів: {copies}',
+  'nb.ownCopy': 'власний',
   'nb.limitForecast': 'Ліміт {w} вичерпається близько {time} — за {left} до скидання (зараз {pct}%)',
   'nb.w5h': '5 год',
   'nb.w7d': '7 днів',

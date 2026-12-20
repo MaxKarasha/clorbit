@@ -66,6 +66,20 @@ export function takePendingFocus(): FocusRequest | null {
 }
 
 /** Focuses a session (or one of its agents) in the galaxy, navigating there first if needed. */
+/** Where a notification leads when clicked: a duplicate skill to the Skills page's Tokens view (its recommendation
+ *  card), everything else to its session in the galaxy. */
+export function canOpen(ev: { type: string; sessionId: string | null }): boolean {
+  return ev.type === 'skill_duplicate' || !!ev.sessionId;
+}
+
+export function openNotification(ev: { type: string; sessionId: string | null }) {
+  if (ev.type === 'skill_duplicate') {
+    window.location.hash = href('/analytics/attribution', { view: 'tokens' }).slice(1);
+    return;
+  }
+  focusSession(ev.sessionId);
+}
+
 export function focusSession(sessionId: string | null, agentId?: string) {
   if (!sessionId) return;
   const onGalaxy = (window.location.hash.replace(/^#/, '').split('?')[0] || '/') === '/';

@@ -9,6 +9,7 @@ import type { Hooks } from './hooks';
 import { readPlan } from './plan';
 import { reasonCode, reasonText, type Lang, type Reason, type ServerEvent } from './i18n';
 import { COWORK_LIVE_MS, coworkMetaOf, coworkProject } from './cowork';
+import { skillDuplicatesOf, type SessionListing } from './skill-duplicates';
 import { titleFields } from './titles';
 import type { Store } from './store';
 import { buildTree, sessionStatus, subagentDone } from './tree';
@@ -438,6 +439,7 @@ export class Live extends EventEmitter {
     const plan = readPlan();
     let working = 0, waiting = 0, workingSubs = 0, alive = 0;
     let coworkSeen = false;
+    const listings: SessionListing[] = [];
     for (const sid of sessionIds) {
       const files = this.store.sessionFiles(sid);
       const main = files.find((f) => f.agentId === null) ?? null;
@@ -471,6 +473,7 @@ export class Live extends EventEmitter {
       const cwd = pid?.cwd ?? main?.cwd ?? subs[0]?.cwd ?? '';
       const project = (cowork && coworkProject(main!.path, this.store.coworkDir)) || projectOf(cwd, main?.projectDir ?? subs[0]?.projectDir);
       if (sumT4(s24) > 0) projects.add(project);
+      if (main?.skillsByName) listings.push({ sessionId: sid, project, at: main.firstTs, skillsByName: main.skillsByName });
       for (const f of subs) if (f.lastTs >= cutoff && subagentDone(f, now, isAlive)) finished24++;
       const k = this.kindOf(sid, main, pid);
       if (isAlive) alive++;
@@ -545,6 +548,7 @@ export class Live extends EventEmitter {
       statuslineCapture: lim.capture,
       cowork: coworkSeen || this.hasCowork(),
       procs: this.procsCount ? this.procsCount() : null,
+      skillDuplicates: skillDuplicatesOf(listings),
       scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone },
     };
     this.cache = { at: now, v, reasons };

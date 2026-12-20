@@ -7,7 +7,7 @@ import { NotifyDetector, type DetectResult, type NotifyEvent } from '@shared/not
 import { locale, t, useLang, withLang } from '../i18n';
 import { useDemo } from '../lib/demo';
 import { getAbout, getSettings, loadAbout, updateSettings, useSettings } from '../lib/settings';
-import { feed, focusSession } from './feed';
+import { canOpen, feed, openNotification } from './feed';
 import { channelsFor, EVENT_COLOR, eventLabel, notifyBody, pruneToasts, pushToast, type Toast } from './rules';
 import { playSound, unlockAudioOnGesture } from './sound';
 import { resetTab, updateTab } from './tabBadge';
@@ -21,7 +21,7 @@ function browserNotify(ev: NotifyEvent, body: string) {
     const n = new Notification('Clorbit', { body, tag: `clorbit:${ev.type}:${ev.sessionId ?? ev.window ?? ''}`, silent: true });
     n.onclick = () => {
       window.focus();
-      focusSession(ev.sessionId);
+      openNotification(ev);
       n.close();
     };
   } catch {
@@ -175,11 +175,11 @@ export default function NotificationCenter() {
             type="button"
             className="toast__main"
             onClick={() => {
-              focusSession(x.sessionId);
+              openNotification(x);
               if (x.type !== 'session_waiting') dismiss(x.id);
             }}
-            disabled={!x.sessionId}
-            title={x.sessionId ? t('toast.open') : undefined}
+            disabled={!canOpen(x)}
+            title={canOpen(x) ? t('toast.open') : undefined}
           >
             <span className="toast__sig" aria-hidden />
             <span className="toast__text">

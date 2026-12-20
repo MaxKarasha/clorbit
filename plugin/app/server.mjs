@@ -177,6 +177,8 @@ var init_i18n = __esm({
         limitHit: "{p} hit the {w} limit: it resets at {time}",
         limitHitText: "{p} hit a usage limit: {text}",
         cacheExpiring: "{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again",
+        skillDuplicate: "{name} is now listed more than once: {copies}",
+        ownCopy: "your own",
         tokK: "{n}K",
         durHM: "{h} h {m} min",
         durM: "{m} min",
@@ -201,6 +203,8 @@ var init_i18n = __esm({
         limitHit: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442 ({w}): \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F \u043E {time}",
         limitHitText: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442: {text}",
         cacheExpiring: "{p}: \u043A\u0435\u0448 \u043F\u0440\u043E\u043C\u043F\u0442\u0456\u0432 \u0441\u043A\u0438\u043D\u0435\u0442\u044C\u0441\u044F \u043E {time}; \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0445\u0456\u0434 \u0437\u0430\u043F\u0438\u0448\u0435 {tok} \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u0437\u0430\u043D\u043E\u0432\u043E",
+        skillDuplicate: "{name} \u0442\u0435\u043F\u0435\u0440 \u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u043A\u0456\u043B\u0456\u0432 \u043A\u0456\u043B\u044C\u043A\u0430 \u0440\u0430\u0437\u0456\u0432: {copies}",
+        ownCopy: "\u0432\u043B\u0430\u0441\u043D\u0438\u0439",
         tokK: "{n} \u0442\u0438\u0441.",
         durHM: "{h} \u0433\u043E\u0434 {m} \u0445\u0432",
         durM: "{m} \u0445\u0432",
@@ -1048,7 +1052,7 @@ var init_api = __esm({
       xcode: "Xcode"
     };
     INSIGHT_PAGES = ["skills", "mcp", "startup", "tools", "subagents", "sessions", "overview", "limits", "session"];
-    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast", "limit_hit", "cache_expiring"];
+    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast", "limit_hit", "cache_expiring", "skill_duplicate"];
     SOUND_THEMES = ["orbit", "minimal", "retro"];
     rule = (sound, browser, toast, browserHiddenOnly = false) => ({ sound, browser, browserHiddenOnly, toast, system: false });
     DEFAULT_SETTINGS = {
@@ -1062,7 +1066,8 @@ var init_api = __esm({
         limit_high: rule(false, false, false),
         limit_forecast: rule(true, false, true),
         limit_hit: rule(true, true, true),
-        cache_expiring: rule(false, true, true, true)
+        cache_expiring: rule(false, true, true, true),
+        skill_duplicate: rule(false, false, true)
       },
       sound: { enabled: true, volume: 0.6, theme: "orbit" },
       dnd: { enabled: false, quietHours: { enabled: false, from: "22:00", to: "08:00" }, mutedUntil: null },
@@ -7221,6 +7226,35 @@ var init_plan = __esm({
   }
 });
 
+// server/skill-duplicates.ts
+function skillDuplicatesOf(sessions2) {
+  const out = /* @__PURE__ */ new Map();
+  for (const s of sessions2) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const k of Object.keys(s.skillsByName ?? {})) {
+      const name = nameOf(k);
+      groups.set(name, [...groups.get(name) ?? [], k]);
+    }
+    for (const [name, keys] of groups) {
+      if (keys.length < 2) continue;
+      const cur = out.get(name);
+      const copies = [.../* @__PURE__ */ new Set([...cur?.copies ?? [], ...keys])].sort();
+      out.set(name, !cur || s.at >= cur.at ? { name, copies, sessionId: s.sessionId, project: s.project, at: s.at } : { ...cur, copies });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+var nameOf;
+var init_skill_duplicates = __esm({
+  "server/skill-duplicates.ts"() {
+    "use strict";
+    nameOf = (key) => {
+      const i = key.indexOf(":");
+      return i < 0 ? key : key.slice(i + 1);
+    };
+  }
+});
+
 // server/tree.ts
 function pendingList(s) {
   return Object.entries(s.carry.pending).map(([id, p]) => ({ id, ...p }));
@@ -7507,6 +7541,7 @@ var init_live = __esm({
     init_plan();
     init_i18n();
     init_cowork();
+    init_skill_duplicates();
     init_titles();
     init_tree();
     init_util();
@@ -7793,6 +7828,7 @@ var init_live = __esm({
         const plan = readPlan();
         let working = 0, waiting = 0, workingSubs = 0, alive = 0;
         let coworkSeen = false;
+        const listings = [];
         for (const sid of sessionIds) {
           const files = this.store.sessionFiles(sid);
           const main = files.find((f) => f.agentId === null) ?? null;
@@ -7825,6 +7861,7 @@ var init_live = __esm({
           const cwd = pid?.cwd ?? main?.cwd ?? subs[0]?.cwd ?? "";
           const project = cowork && coworkProject(main.path, this.store.coworkDir) || projectOf(cwd, main?.projectDir ?? subs[0]?.projectDir);
           if (sumT4(s24) > 0) projects.add(project);
+          if (main?.skillsByName) listings.push({ sessionId: sid, project, at: main.firstTs, skillsByName: main.skillsByName });
           for (const f of subs) if (f.lastTs >= cutoff && subagentDone(f, now, isAlive2)) finished24++;
           const k = this.kindOf(sid, main, pid);
           if (isAlive2) alive++;
@@ -7901,6 +7938,7 @@ var init_live = __esm({
           statuslineCapture: lim.capture,
           cowork: coworkSeen || this.hasCowork(),
           procs: this.procsCount ? this.procsCount() : null,
+          skillDuplicates: skillDuplicatesOf(listings),
           scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone }
         };
         this.cache = { at: now, v, reasons };
@@ -7975,7 +8013,6 @@ var init_notify = __esm({
     LIMIT_REARM = 75;
     sameWindow = (a, b) => a != null && Math.abs(a - b) <= 10 * 6e4;
     NotifyDetector = class {
-      // dedupe keys → ts
       /** @param includeAutomated read on every decision, so a settings change applies at once. */
       constructor(includeAutomated = () => false) {
         this.includeAutomated = includeAutomated;
@@ -7988,6 +8025,9 @@ var init_notify = __esm({
       forecastNotified = null;
       agentTypes = /* @__PURE__ */ new Map();
       seen = /* @__PURE__ */ new Map();
+      // dedupe keys → ts
+      /** Skill names already known to be listed more than once. */
+      dupKnown = /* @__PURE__ */ new Set();
       get ready() {
         return this.baseline;
       }
@@ -8034,6 +8074,7 @@ var init_notify = __esm({
           }
           const f2 = snap.limitsForecast?.fiveHour;
           if (f2 && forecastWarns(f2)) this.forecastNotified = f2.resetsAt;
+          for (const d of snap.skillDuplicates ?? []) this.dupKnown.add(d.name);
           this.baseline = true;
           return res;
         }
@@ -8091,6 +8132,12 @@ var init_notify = __esm({
             this.forecastNotified = f.resetsAt;
             res.events.push({ type: "limit_forecast", ts: now, sessionId: null, project: null, pct: Math.round(f.pct ?? 0), window: "5h", at: f.hitsAt, resetsAt: f.resetsAt });
           }
+        }
+        const scanning = snap.scan ? !snap.scan.done : false;
+        for (const d of snap.skillDuplicates ?? []) {
+          if (this.dupKnown.has(d.name)) continue;
+          this.dupKnown.add(d.name);
+          if (!scanning) res.events.push({ type: "skill_duplicate", ts: now, sessionId: null, project: d.project, skill: d.name, copies: d.copies });
         }
         this.gc(now);
         return res;
@@ -8242,7 +8289,15 @@ function notificationBody(ev, lang) {
         time: ev.at ? clockText(ev.at) : "\u2014",
         tok: notifyText(lang, "tokK", { n: Math.round((ev.tokens ?? 0) / 1e3) })
       });
+    case "skill_duplicate":
+      return notifyText(lang, "skillDuplicate", {
+        name: ev.skill ?? "",
+        copies: copyLabels(ev.copies, notifyText(lang, "ownCopy"))
+      });
   }
+}
+function copyLabels(copies, own) {
+  return (copies ?? []).map((k) => k.includes(":") ? k.slice(0, k.indexOf(":")) : own).join(", ");
 }
 function clockText(ts) {
   const d = new Date(ts);

@@ -307,7 +307,20 @@ export interface LiveSnapshot {
   /** Additive (0.10+): processes started by sessions, from the last background scan (null before the first one
    *  or where processes cannot be listed). */
   procs?: ProcsCount | null;
+  /** Additive (0.11+): skill names listed more than once in the skill listing of sessions from the last 24 h. */
+  skillDuplicates?: SkillDuplicate[];
   scan: { done: boolean; filesTotal: number; filesDone: number };
+}
+
+/** One skill name that a session's skill listing has more than once (LiveSnapshot.skillDuplicates). */
+export interface SkillDuplicate {
+  name: string;
+  /** The listed keys, sorted: 'name' for your own skill, 'plugin:name' for a plugin's. */
+  copies: string[];
+  /** The latest session that listed it, and when that session started. */
+  sessionId: string;
+  project: string;
+  at: number;
 }
 
 export type ClorbitEvent =
@@ -724,9 +737,10 @@ export type NotifyEventType =
   | 'limit_high'        // subscription 5 h or 7 d window crossed 80%
   | 'limit_forecast'    // the forecast says the 5 h window runs out well before its reset
   | 'limit_hit'         // a session's request was refused by a subscription limit (0.10+)
-  | 'cache_expiring';   // an idle or waiting session's 1 h prompt cache expires in 5 min (0.10+)
+  | 'cache_expiring'    // an idle or waiting session's 1 h prompt cache expires in 5 min (0.10+)
+  | 'skill_duplicate';  // a new session's skill listing has the same skill name more than once (0.11+)
 
-export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast', 'limit_hit', 'cache_expiring'];
+export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast', 'limit_hit', 'cache_expiring', 'skill_duplicate'];
 
 export type NotifyChannel = 'sound' | 'browser' | 'toast' | 'system';
 
@@ -791,6 +805,7 @@ export const DEFAULT_SETTINGS: Settings = {
     limit_forecast: rule(true, false, true),
     limit_hit: rule(true, true, true),
     cache_expiring: rule(false, true, true, true),
+    skill_duplicate: rule(false, false, true),
   },
   sound: { enabled: true, volume: 0.6, theme: 'orbit' },
   dnd: { enabled: false, quietHours: { enabled: false, from: '22:00', to: '08:00' }, mutedUntil: null },

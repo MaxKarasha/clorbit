@@ -52,10 +52,14 @@ interface Def {
   ago?: number;
 }
 
+const DEMO_DUP_MS = 40_000;
+
 export class MockFeed {
   private list: MS[] = [];
   private timer = 0;
   private uid = 0;
+  /** The demo shows a duplicate-skill notification this long after it starts (a plugin installed meanwhile). */
+  private readonly started = Date.now();
   // Seeded, so the initial fleet looks the same on every visit (handy for screenshots).
   private r = rng('clorbit-galaxy-demo');
   private burn: number[] = Array.from({ length: 30 }, () => 1500 + this.r.next() * 2500);
@@ -323,6 +327,9 @@ export class MockFeed {
       },
       limits: mockLimits().limits, limitsForecast: mockLimits().forecast, plan: MOCK_PLAN,
       hooksInstalled: false, statuslineCapture: true, scan: { done: true, filesTotal: 1, filesDone: 1 },
+      skillDuplicates: Date.now() - this.started > DEMO_DUP_MS
+        ? [{ name: 'frontend-design', copies: ['design-kit:frontend-design', 'frontend-design'], sessionId: sessions[0]?.sessionId ?? '', project: 'aurora-web', at: Date.now() }]
+        : [],
     });
   }
 }

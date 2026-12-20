@@ -40,6 +40,8 @@ export default {
   'ntf.ev.limit_hit.d': 'A session’s request was refused by a subscription limit',
   'ntf.ev.cache_expiring': 'Cache expiring',
   'ntf.ev.cache_expiring.d': 'An idle session’s 1 h prompt cache expires in 5 min (context of 50K+)',
+  'ntf.ev.skill_duplicate': 'Duplicate skill',
+  'ntf.ev.skill_duplicate.d': 'A new session lists one skill name more than once (e.g. a plugin’s skill next to your own)',
 
   // Channels
   'ntf.ch.sound': 'Sound',
@@ -176,6 +178,8 @@ export default {
   'nb.limitHit': '{p} hit the {w} limit: it resets at {time}',
   'nb.limitHitText': '{p} hit a usage limit: {text}',
   'nb.cacheExpiring': '{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again',
+  'nb.skillDuplicate': '{name} is now listed more than once: {copies}',
+  'nb.ownCopy': 'your own',
   'nb.limitForecast': 'The {w} limit will run out around {time} — {left} before the reset ({pct}% used now)',
   'nb.w5h': '5 h',
   'nb.w7d': '7 days',
