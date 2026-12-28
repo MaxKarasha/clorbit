@@ -14,7 +14,7 @@ let sqliteMod: SqliteModule | null = null;
  * Loads node:sqlite lazily, swallowing only its own ExperimentalWarning.
  * Every other warning still goes through the original process.emitWarning.
  */
-function loadSqlite(): SqliteModule {
+export function loadSqlite(): SqliteModule {
   if (sqliteMod) return sqliteMod;
   const orig = process.emitWarning;
   process.emitWarning = function (this: unknown, warning: string | Error, ...rest: any[]) {

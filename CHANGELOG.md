@@ -4,6 +4,10 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 
 ## Unreleased
 
+### Added
+
+- **Search everything (⌘K / Ctrl+K).** One box over pages, sessions (title, project, id), skills and what was said in conversations — your prompts and the agents' answers. Enter opens the session; ⌘↵ copies `cd <folder> && claude --resume <id>`, which the Session page now offers too. The text index is built the first time you search, by a worker that stops after 5 minutes without a search, so Clorbit costs nothing extra while you are not searching.
+
 ### Fixed
 
 - **A malformed request target no longer stops the server.** A request for `//` threw outside the error handling and ended the process; any page open in the browser could cause it. It now gets a 400, as do malformed escapes in session ids (they were a 500).

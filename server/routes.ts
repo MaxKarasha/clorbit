@@ -19,6 +19,7 @@ import { notifyTestBody, type SystemNotifier } from './notifier';
 import type { ProcsScanner } from './procs';
 import type { RecentEvents } from './recent-events';
 import { sessionReplay } from './replay';
+import { searchMeta, type TextSearch } from './search';
 import { sessionDetail } from './session-detail';
 import type { SettingsStore } from './settings';
 import { skillInventory } from './skills';
@@ -39,6 +40,7 @@ export interface RouteDeps {
   termKey: (pid: { pid: number; startedAt: number | null }) => string;
   procs: ProcsScanner;
   systemNotifier: SystemNotifier;
+  textSearch: TextSearch;
   recent: RecentEvents;
   /** SSE clients with their language. */
   clients: Map<http.ServerResponse, Lang>;
@@ -73,6 +75,8 @@ function guarded(guard: Guard, { req, res, err }: Ctx): boolean {
 
 const SESSION_ID = /^[\w-]{8,64}$/;
 const AGENT_ID = /^[\w-]{1,80}$/;
+
+const searchQuery = (q: URLSearchParams) => (q.get('q') ?? '').trim().slice(0, 200);
 
 /** A URI-encoded id from the path when it looks like one, otherwise null. */
 function idOf(raw: string, re: RegExp): string | null {
@@ -230,6 +234,8 @@ export function createHandler(d: RouteDeps): http.RequestListener {
         }));
       },
     },
+    { path: '/api/search', run: (c) => ok(c, searchMeta(store, searchQuery(c.q))) },
+    { path: '/api/search/text', run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
     { path: '/api/procs', run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: '/api/limits/history', run: (c) => { const r = parseTsRange(c.q); ok(c, d.limitsLog.history(r.from, r.to)); } },
     { path: '/api/limits/forecast', run: (c) => ok(c, d.forecaster.get(readLimits().limits)) },

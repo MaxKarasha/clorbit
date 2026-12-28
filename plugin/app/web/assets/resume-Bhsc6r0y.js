@@ -1,0 +1,1 @@
+function e(e){return/^[\w@%+=:,./~-]+$/.test(e)&&!e.startsWith(`~`)?e:`'${e.replace(/'/g,`'\\''`)}'`}function t(t,n){let r=`claude --resume ${n}`;return t?`cd ${e(t)} && ${r}`:r}export{t};

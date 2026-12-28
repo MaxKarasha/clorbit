@@ -9,8 +9,10 @@ import SettingsPanel from './components/SettingsPanel';
 import { loadSettings, syncDemoMode, useSetting } from './lib/settings';
 import NotificationCenter from './notify/NotificationCenter';
 import { startMainBridge } from './console/store';
+import { listenShortcut, usePaletteOpen } from './palette/open';
 
 const ConsolePage = lazy(() => import('./console/ConsolePage'));
+const CommandPalette = lazy(() => import('./palette/CommandPalette'));
 const ReplayPage = lazy(() => import('./galaxy/ReplayPage'));
 import { Empty, Loading } from './components/ui';
 import Overview from './pages/Overview';
@@ -84,6 +86,8 @@ export default function App() {
   // The main tab answers console windows (focus requests, colors); a console window does not.
   useEffect(() => (isConsole ? undefined : startMainBridge()), [isConsole]);
   useEffect(() => syncDemoMode(demo), [demo]);
+  const palette = usePaletteOpen();
+  useEffect(() => (isConsole ? undefined : listenShortcut()), [isConsole]);
   // "Reduce motion" from the settings: CSS animations stop (see theme.css), canvases read the flag.
   const reduce = useSetting((s) => s.interface.reduceMotion);
   useEffect(() => {
@@ -112,6 +116,11 @@ export default function App() {
       )}
       <NotificationCenter />
       <SettingsPanel />
+      {palette && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
     </DataProvider>
   );
 }

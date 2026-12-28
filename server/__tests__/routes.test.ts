@@ -89,6 +89,18 @@ describe('reading routes', () => {
     expect(r.events.find((e) => e.kind === 'tokens')).toMatchObject({ t: [10, 5, 7, 3], context: 20 });
   });
 
+  it('search: titles and projects at once, the text of conversations through the worker', async () => {
+    const meta = (await (await req('/api/search?q=app')).json()) as { sessions: { sessionId: string; resumable: boolean }[] };
+    expect(meta.sessions).toMatchObject([{ sessionId: SID, resumable: true }]);
+    expect(((await (await req('/api/search?q=zzz')).json()) as { sessions: unknown[] }).sessions).toEqual([]);
+    let hits: { sessionId: string }[] = [];
+    for (let i = 0; i < 40 && !hits.length; i++) {
+      hits = ((await (await req('/api/search/text?q=hell')).json()) as { hits: { sessionId: string }[] }).hits;
+      if (!hits.length) await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(hits).toMatchObject([{ sessionId: SID }]);
+  });
+
   it('unknown skills and routes are 404, other methods 405', async () => {
     expect(await status('/api/skills/nope')).toBe(404);
     expect(await status('/api/skills/nope/file?rel=a')).toBe(404);

@@ -77,6 +77,10 @@ Claude Code deletes transcripts older than 30 days by default. When a known tran
 
 Analytics are computed in memory from the summaries and memoized per store version, range and language.
 
+## Search
+
+`GET /api/search` (`searchMeta` in `server/search.ts`) matches titles, projects, ids and skill names in memory. `GET /api/search/text` asks `TextSearch`, which starts one worker thread (`search-worker.ts`; in the bundle the same file with `workerData.role = 'search'`) with the first search and terminates it after 5 minutes without one. The worker owns `search.db` (`search-index.ts`): `files` (path, size, byte offset), `docs` (time, role, cleaned text) and an external-content FTS5 table over them. A sync runs when the store's version changed since the last one: it reads new bytes only, re-reads a transcript that got shorter, and drops the rows of deleted ones; queries are answered between files, and the response's `indexing` tells the palette to ask again. Lines are classified by bytes, so tool results (nearly all of the volume) are never decoded. The palette (`web/src/palette/`) is a lazy chunk.
+
 ## Subscription-limit forecast
 
 `shared/forecast.ts` (pure, unit-tested) forecasts each window from the limits history plus the latest reading: the series is split into windows where the reset time moves or the % drops, and only the current window counts. Basis `limits`: a recency-weighted linear regression (half-life 30 min for 5 h, 48 h for 7 d), when the window has ≥ 3 points over ≥ 10 min (5 h) / 2 h (7 d). Basis `tokens`: with ≥ 2 points but too little spread, the % gained between them divided by the weighted transcript tokens spent in the same interval (`TOKEN_WEIGHTS`), times the token rate of the last 30 min / 3 h. Otherwise `none`. The projection starts at the latest reading, or at now when the reading is stale (the status line is silent while Claude Code is idle). Output per window: `pct`, `resetsAt`, `ratePerHour`, `hitsAt` (null = lasts until the reset), `pctAtReset` (capped at 100), `confidence`, `basis`, plus `exhausted` / `reset` flags.

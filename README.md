@@ -61,6 +61,12 @@ It runs on your machine, reads the transcripts Claude Code already writes to `~/
 - **Cowork sessions** of the Claude desktop app show up too: each Cowork session runs Claude Code with a config folder of its own, so its tokens, tools and subagents count like any other session's. The star carries the title the app shows and a "Cowork" tag; its project is the folder you gave the session, or *Cowork*. There is no process to watch, so a Cowork session counts as running while it was active in the last 15 minutes (and not archived). **Cowork** in the profile menu (or Settings → Interface) hides them from the galaxy; analytics keeps counting them. Plain Chat conversations are stored on Anthropic's servers, not on your machine, so they are not shown (they still use the same subscription limits).
 - **Event console** in the bottom-left corner: tool calls, spawns, results, waits, prompts and compactions as they happen. Project names take their star's color and agent names their planet's; click either to fly there. Expand it into a docked drawer (resizable, with the last ~500 events from the server, filters by project and event kind, search, pause and "clear view"), or pop it out into its own window (`#/console`) whose clicks drive the galaxy in your main tab.
 
+### Search everything: ⌘K
+
+**⌘K** (Ctrl+K on Linux), or the magnifier in the top bar, opens one search box over the pages, your sessions (by title, project or id), your skills and **what was said in conversations** — your prompts and the agents' texts, not tool calls or their output. Every word has to be in the same message; the beginning of a word is enough. **Enter** opens the session, **⌘↵** copies `cd <folder> && claude --resume <id>` to continue it in a terminal (the Session page has the same button).
+
+The first search reads your transcripts once in the background (20 GB take about 20 seconds) into `~/.clorbit/search.db`; later ones read only what is new. The file holds a copy of the conversation text, is readable only by you, forgets a session when Claude Code deletes its transcript, and can be deleted at any time. If you never search, it is never created.
+
 ### Analytics
 
 | Page | What it answers |

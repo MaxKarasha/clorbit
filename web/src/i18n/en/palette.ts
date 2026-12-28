@@ -1,0 +1,23 @@
+// English strings: the ⌘K palette and the resume command.
+export default {
+  'cmdk.open': 'Search everything',
+  'cmdk.placeholder': 'Search sessions, conversations, skills, pages…',
+  'cmdk.results': 'Results',
+  'cmdk.pages': 'Pages',
+  'cmdk.recent': 'Recent sessions',
+  'cmdk.sessions': 'Sessions',
+  'cmdk.skills': 'Skills',
+  'cmdk.text': 'Said in conversations',
+  'cmdk.searching': 'Searching conversations…',
+  'cmdk.indexing': 'Reading conversations for the first time: {done} of {total} files. More results may appear.',
+  'cmdk.none': 'Nothing found. Try fewer or shorter words.',
+  'cmdk.failed': 'The search did not answer. Type again to retry.',
+  'cmdk.matches': '{n} match|{n} matches',
+  'cmdk.resume': 'Copy resume command',
+  'cmdk.copied': 'Copied',
+  'cmdk.k.move': 'move',
+  'cmdk.k.open': 'open',
+  'cmdk.k.resume': 'copy resume command',
+  'cmdk.k.close': 'close',
+  'session.resume': 'Copy resume command',
+} satisfies Record<string, string>;

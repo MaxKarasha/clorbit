@@ -268,7 +268,11 @@
 @media (max-width: 1600px) {
   .gx-metric { padding: 2px 11px; }
   .gx-nav { gap: 5px; }
-  .gx-nav .gx-btn { padding: 8px 10px; }
+  .gx-nav { padding-left: 4px; }
+  .gx-nav .gx-btn { padding: 8px; }
+  /* Compact, so that no metric has to give way to it. */
+  .gx-nav .cmdk-btn { width: 28px; padding: 0; justify-content: center; border-color: transparent; background: none; }
+  .gx-nav .cmdk-btn kbd { display: none; }
 }
 
 /* Language switch inside the HUD nav */

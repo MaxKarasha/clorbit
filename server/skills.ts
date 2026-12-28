@@ -404,3 +404,6 @@ export function skillInventory(store: Store, now = Date.now()): SkillDef[] {
   memo = { at: now, key, v };
   return v;
 }
+
+/** The last inventory, however old, so a keystroke in the search never waits for the disk; scanned only if there is none. */
+export const knownSkills = (store: Store): SkillDef[] => memo?.v ?? skillInventory(store);

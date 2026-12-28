@@ -754,7 +754,7 @@ function skillInventory(store2, now = Date.now()) {
   memo = { at: now, key, v };
   return v;
 }
-var MAX_FILES, MAX_REF_TEXT, SKIP_DIRS, isDir, readText, subdirs, folderCache, mdTokens, TOKEN, REF_RES, memo, TTL_MS;
+var MAX_FILES, MAX_REF_TEXT, SKIP_DIRS, isDir, readText, subdirs, folderCache, mdTokens, TOKEN, REF_RES, memo, TTL_MS, knownSkills;
 var init_skills = __esm({
   "server/skills.ts"() {
     "use strict";
@@ -793,6 +793,7 @@ var init_skills = __esm({
     ];
     memo = null;
     TTL_MS = 3e4;
+    knownSkills = (store2) => memo?.v ?? skillInventory(store2);
   }
 });
 
@@ -10540,6 +10541,136 @@ var init_replay2 = __esm({
   }
 });
 
+// server/search.ts
+import path19 from "node:path";
+import { Worker as Worker2 } from "node:worker_threads";
+function card(store2, m, lastTs) {
+  return {
+    sessionId: m.sessionId,
+    title: sessionTitle(m),
+    project: projectOf(m.cwd, m.projectDir),
+    cwd: m.cwd ?? null,
+    startedAt: m.firstTs,
+    lastTs,
+    resumable: !store2.isMissing(m.path) && !store2.isCowork(m.path)
+  };
+}
+function searchMeta(store2, q2) {
+  const words = q2.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = [];
+  for (const m of store2.files.values()) {
+    if (m.agentId !== null || !m.lastTs) continue;
+    if (words.length) {
+      const hay = `${sessionTitle(m) ?? ""} ${autoTitle(m) ?? ""} ${projectOf(m.cwd, m.projectDir)} ${m.sessionId}`.toLowerCase();
+      if (!words.every((w) => hay.includes(w))) continue;
+    } else if (sessionKind({ entrypoint: m.entrypoint, promptOrigin: m.promptOrigin }) === "automated") continue;
+    found.push({ m, last: m.lastTs });
+  }
+  found.sort((a, b) => b.last - a.last);
+  const skills = words.length ? knownSkills(store2).filter((s) => words.every((w) => s.qualified.toLowerCase().includes(w))).slice(0, MAX_SKILLS).map((s) => ({ id: s.id, name: s.qualified, group: s.source.label })) : [];
+  return { sessions: found.slice(0, MAX_SESSIONS).map((x) => card(store2, x.m, x.last)), sessionsTotal: found.length, skills };
+}
+var IDLE_MS, MAX_SESSIONS, MAX_SKILLS, TextSearch;
+var init_search = __esm({
+  "server/search.ts"() {
+    "use strict";
+    init_automation();
+    init_config();
+    init_skills();
+    init_titles();
+    init_util();
+    IDLE_MS = 5 * 6e4;
+    MAX_SESSIONS = 12;
+    MAX_SKILLS = 6;
+    TextSearch = class {
+      constructor(store2, file = path19.join(DATA_DIR, "search.db")) {
+        this.store = store2;
+        this.file = file;
+      }
+      store;
+      file;
+      worker = null;
+      calls = /* @__PURE__ */ new Map();
+      seq = 0;
+      syncing = false;
+      syncedVersion = -1;
+      progress = null;
+      idle = null;
+      start() {
+        if (this.worker) return this.worker;
+        const w = new Worker2(BUNDLED ? new URL(import.meta.url) : new URL("./search-worker.ts", import.meta.url), { workerData: { role: "search", file: this.file } });
+        w.unref();
+        w.on("message", (m) => {
+          if (m.progress) {
+            this.progress = m.progress;
+            return;
+          }
+          const c = this.calls.get(m.id);
+          this.calls.delete(m.id);
+          if (m.error) c?.reject(new Error(m.error));
+          else c?.resolve(m.result);
+        });
+        const down = (e) => {
+          if (this.worker !== w) return;
+          this.worker = null;
+          for (const c of this.calls.values()) c.reject(e);
+          this.calls.clear();
+        };
+        w.on("error", down);
+        w.on("exit", () => down(new Error("the search worker stopped")));
+        return this.worker = w;
+      }
+      call(msg) {
+        const w = this.start();
+        return new Promise((resolve, reject) => {
+          const id = ++this.seq;
+          this.calls.set(id, { resolve, reject });
+          w.postMessage({ id, ...msg });
+        });
+      }
+      /** Reads what is new in the transcripts, one run at a time; a failed run is tried again with the next search. */
+      sync() {
+        if (this.syncing || !this.store.scanDone || this.syncedVersion === this.store.version) return;
+        const version = this.store.version;
+        const files = [...this.store.files.values()].filter((f) => !this.store.isMissing(f.path)).sort((a, b) => b.lastTs - a.lastTs).map((f) => ({ path: f.path, sessionId: f.sessionId, agentId: f.agentId, size: f.size }));
+        this.syncing = true;
+        this.progress = null;
+        this.call({ sync: files }).then(() => {
+          this.syncedVersion = version;
+        }).catch((e) => console.error("[clorbit] search index:", e.message)).finally(() => {
+          this.syncing = false;
+          this.progress = null;
+        });
+      }
+      async query(q2) {
+        if (this.idle) clearTimeout(this.idle);
+        this.idle = setTimeout(() => this.stop(), IDLE_MS);
+        this.idle.unref();
+        this.sync();
+        const hits = await this.call({ q: q2 });
+        const out = { hits: [], indexing: null };
+        for (const h of hits) {
+          const m = this.store.mainOf(h.sessionId) ?? this.store.sessionFiles(h.sessionId)[0];
+          if (m) out.hits.push({ ...h, session: card(this.store, m, m.lastTs) });
+        }
+        const p = this.progress;
+        if (!this.store.scanDone) out.indexing = { done: 0, total: 0 };
+        else if (this.syncing && p && p.total > 20) out.indexing = p;
+        return out;
+      }
+      stop() {
+        if (this.idle) clearTimeout(this.idle);
+        this.idle = null;
+        if (this.syncing) return void (this.idle = setTimeout(() => this.stop(), IDLE_MS)).unref();
+        const w = this.worker;
+        this.worker = null;
+        this.syncedVersion = -1;
+        void w?.terminate();
+      }
+    };
+  }
+});
+
 // server/session-detail.ts
 async function sessionDetail(store2, sessionId, alive, lang = "en", pidStatus = null) {
   const files = store2.sessionFiles(sessionId);
@@ -10905,6 +11036,8 @@ function createHandler(d) {
         }));
       }
     },
+    { path: "/api/search", run: (c) => ok(c, searchMeta(store2, searchQuery(c.q))) },
+    { path: "/api/search/text", run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
     { path: "/api/procs", run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: "/api/limits/history", run: (c) => {
       const r = parseTsRange(c.q);
@@ -10955,7 +11088,7 @@ function createHandler(d) {
     }
   };
 }
-var SESSION_ID2, AGENT_ID;
+var SESSION_ID2, AGENT_ID, searchQuery;
 var init_routes = __esm({
   "server/routes.ts"() {
     "use strict";
@@ -10972,11 +11105,13 @@ var init_routes = __esm({
     init_live();
     init_notifier();
     init_replay2();
+    init_search();
     init_session_detail();
     init_skills();
     init_skills_api();
     SESSION_ID2 = /^[\w-]{8,64}$/;
     AGENT_ID = /^[\w-]{1,80}$/;
+    searchQuery = (q2) => (q2.get("q") ?? "").trim().slice(0, 200);
   }
 });
 
@@ -11025,7 +11160,7 @@ var init_settings2 = __esm({
 // server/terminal.ts
 import { execFile as execFile4, execFileSync } from "node:child_process";
 import fs18 from "node:fs";
-import path19 from "node:path";
+import path20 from "node:path";
 function parsePsEnv(out) {
   const env2 = {};
   for (const tok of out.split(/\s+/)) {
@@ -11189,8 +11324,8 @@ function sh(file, args) {
   }
 }
 function findBin(name, extra = []) {
-  const dirs = [...(process.env.PATH ?? "").split(path19.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path19.join(d, name))]) {
+  const dirs = [...(process.env.PATH ?? "").split(path20.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+  for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path20.join(d, name))]) {
     try {
       fs18.accessSync(f, fs18.constants.X_OK);
       return f;
@@ -11282,7 +11417,7 @@ var init_terminal = __esm({
       kittyTo: /^(unix:[@/][^\0\s]{1,300}|tcp:(localhost|127\.0\.0\.1):\d{1,5})$/,
       path: /^\/[^\0\n\r]{1,1000}$/
     };
-    appName = (p) => p ? path19.basename(p).replace(/\.app$/, "") : null;
+    appName = (p) => p ? path20.basename(p).replace(/\.app$/, "") : null;
     q = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     defaultRunner2 = (c) => new Promise((resolve) => {
       execFile4(c.file, c.args, { timeout: 5e3, windowsHide: true, env: c.env ? { ...process.env, ...c.env } : process.env }, (err, stdout, stderr) => {
@@ -11377,7 +11512,7 @@ var index_exports = {};
 import fs19 from "node:fs";
 import http from "node:http";
 import os7 from "node:os";
-import path20 from "node:path";
+import path21 from "node:path";
 function about() {
   const st = db ? (hookLog.flush(), db.stats()) : null;
   const lim = readLimits();
@@ -11405,7 +11540,7 @@ function dbHealth() {
     lastFlush: { at: store.persist.lastFlushAt, ms: store.persist.lastFlushMs, rows: store.persist.lastFlushRows, count: store.persist.flushes }
   };
 }
-var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, projectsCache, procs, systemNotifier, clients, recent, broadcast, server, PID_FILE, ownsPidFile, shutdown;
+var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, projectsCache, procs, systemNotifier, textSearch, clients, recent, broadcast, server, PID_FILE, ownsPidFile, shutdown;
 var init_index = __esm({
   "server/index.ts"() {
     "use strict";
@@ -11423,6 +11558,7 @@ var init_index = __esm({
     init_procs();
     init_recent_events();
     init_routes();
+    init_search();
     init_settings2();
     init_store();
     init_terminal();
@@ -11462,7 +11598,7 @@ var init_index = __esm({
         const home = os7.homedir();
         for (const f of store.files.values()) {
           if (f.agentId !== null || !f.cwd || f.cwd === home || f.cwd === "/" || now - f.lastTs > 30 * 864e5) continue;
-          map.set(f.cwd, path20.basename(f.cwd));
+          map.set(f.cwd, path21.basename(f.cwd));
         }
         projectsCache = { at: now, map };
         return map;
@@ -11471,6 +11607,7 @@ var init_index = __esm({
     });
     live.procsCount = () => procs.counts();
     systemNotifier = new SystemNotifier();
+    textSearch = new TextSearch(store);
     new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
     clients = /* @__PURE__ */ new Map();
     recent = new RecentEvents();
@@ -11499,6 +11636,7 @@ var init_index = __esm({
       termKey,
       procs,
       systemNotifier,
+      textSearch,
       recent,
       clients,
       about,
@@ -11564,25 +11702,189 @@ var init_index = __esm({
   }
 });
 
+// server/search-index.ts
+import fs20 from "node:fs";
+function cleanText(s) {
+  return s.replace(/<(system-reminder|local-command-[\w-]+|command-message|task-notification)>[\s\S]*?<\/\1>/g, " ").replace(/<\/?command-(?:name|args)>/g, " ").replace(/[\u0000-\u0008]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT2);
+}
+function ftsQuery(q2) {
+  const words = q2.normalize("NFC").match(/[\p{L}\p{N}_]+/gu) ?? [];
+  return words.length ? words.slice(0, 12).map((w) => `"${w}"*`).join(" ") : null;
+}
+var VERSION2, MAX_TEXT2, MAX_SESSIONS2, MARK, ASSISTANT2, USER, TOOL_RESULT2, TEXT2, HEAD3, TextSink, SearchIndex;
+var init_search_index = __esm({
+  "server/search-index.ts"() {
+    "use strict";
+    init_db();
+    init_lines();
+    init_util();
+    VERSION2 = 1;
+    MAX_TEXT2 = 2e4;
+    MAX_SESSIONS2 = 20;
+    MARK = { open: "", close: "" };
+    ASSISTANT2 = Buffer.from('"type":"assistant"');
+    USER = Buffer.from('"type":"user"');
+    TOOL_RESULT2 = Buffer.from('"tool_use_id"');
+    TEXT2 = Buffer.from('"type":"text"');
+    HEAD3 = 2e3;
+    TextSink = class {
+      docs = [];
+      skipped() {
+      }
+      line(buf) {
+        const head = buf.subarray(0, HEAD3);
+        const assistant = head.indexOf(ASSISTANT2) >= 0;
+        if (assistant ? buf.indexOf(TEXT2) < 0 : head.indexOf(USER) < 0 || buf.indexOf(TOOL_RESULT2) >= 0) return;
+        const d = parseLine(buf);
+        const msg = d?.message;
+        if (!msg || d.isMeta || d.sourceToolUseID || msg.model === "<synthetic>") return;
+        const role = d.type === "assistant" ? "assistant" : d.type === "user" ? "user" : null;
+        if (!role) return;
+        const raw = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n") : "";
+        const text = cleanText(raw);
+        if (text) this.docs.push({ ts: parseTs(d.timestamp) ?? 0, role, text });
+      }
+    };
+    SearchIndex = class {
+      db;
+      constructor(file) {
+        const { DatabaseSync } = loadSqlite();
+        this.db = new DatabaseSync(file);
+        if (file !== ":memory:") try {
+          fs20.chmodSync(file, 384);
+        } catch {
+        }
+        this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+        const v = this.db.prepare("PRAGMA user_version").get().user_version;
+        if (v !== VERSION2) {
+          this.db.exec(`
+        DROP TABLE IF EXISTS fts; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS files;
+        CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, session TEXT NOT NULL, agent TEXT, size INTEGER NOT NULL, offset INTEGER NOT NULL);
+        CREATE TABLE docs (id INTEGER PRIMARY KEY, file INTEGER NOT NULL, ts INTEGER NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL);
+        CREATE INDEX docs_file ON docs(file);
+        CREATE VIRTUAL TABLE fts USING fts5(text, content='docs', content_rowid='id', tokenize='unicode61 remove_diacritics 0');
+        PRAGMA user_version = ${VERSION2};`);
+        }
+      }
+      tx(fn) {
+        this.db.exec("BEGIN");
+        try {
+          fn();
+          this.db.exec("COMMIT");
+        } catch (e) {
+          this.db.exec("ROLLBACK");
+          throw e;
+        }
+      }
+      dropDocs(file) {
+        this.db.prepare("INSERT INTO fts(fts, rowid, text) SELECT 'delete', id, text FROM docs WHERE file = ?").run(file);
+        this.db.prepare("DELETE FROM docs WHERE file = ?").run(file);
+      }
+      /**
+       * Brings the index in line with the transcripts on disk: reads only new bytes, and forgets what Claude Code has
+       * deleted. `onProgress` is called between files, where queries get their turn too.
+       */
+      async sync(list, onProgress = () => {
+      }) {
+        const known2 = new Map(this.db.prepare("SELECT id, path, size, offset FROM files").all().map((r) => [r.path, r]));
+        const wanted = new Set(list.map((f) => f.path));
+        const gone = [...known2.values()].filter((r) => !wanted.has(r.path));
+        if (gone.length) this.tx(() => {
+          for (const r of gone) {
+            this.dropDocs(r.id);
+            this.db.prepare("DELETE FROM files WHERE id = ?").run(r.id);
+          }
+        });
+        const todo = list.filter((f) => known2.get(f.path)?.size !== f.size);
+        onProgress(0, todo.length);
+        for (let i = 0; i < todo.length; i++) {
+          const f = todo[i];
+          const prev = known2.get(f.path);
+          const restart = !prev || f.size < prev.offset;
+          const sink = new TextSink();
+          let offset;
+          try {
+            offset = await readLines(f.path, restart ? 0 : prev.offset, sink);
+          } catch {
+            continue;
+          }
+          this.tx(() => {
+            if (prev && restart) this.dropDocs(prev.id);
+            this.db.prepare("INSERT INTO files (path, session, agent, size, offset) VALUES (?, ?, ?, ?, ?) ON CONFLICT(path) DO UPDATE SET size = excluded.size, offset = excluded.offset").run(f.path, f.sessionId, f.agentId, f.size, offset);
+            const { id } = this.db.prepare("SELECT id FROM files WHERE path = ?").get(f.path);
+            const doc = this.db.prepare("INSERT INTO docs (file, ts, role, text) VALUES (?, ?, ?, ?)");
+            const fts = this.db.prepare("INSERT INTO fts (rowid, text) VALUES (?, ?)");
+            for (const d of sink.docs) fts.run(doc.run(id, d.ts, d.role, d.text).lastInsertRowid, d.text);
+          });
+          onProgress(i + 1, todo.length);
+        }
+      }
+      /** Sessions where every word was said in one message, the latest mention first. */
+      query(q2, limit = MAX_SESSIONS2) {
+        const match = ftsQuery(q2);
+        if (!match) return [];
+        const rows = this.db.prepare(`
+      SELECT d.id, d.ts, d.role, f.session, f.agent FROM fts JOIN docs d ON d.id = fts.rowid JOIN files f ON f.id = d.file
+      WHERE fts MATCH ? ORDER BY d.ts DESC LIMIT 5000`).all(match);
+        const hits = /* @__PURE__ */ new Map();
+        for (const r of rows) {
+          const h = hits.get(r.session);
+          if (h) h.count++;
+          else if (hits.size < limit) hits.set(r.session, { id: r.id, sessionId: r.session, ts: r.ts, role: r.role, agentId: r.agent, count: 1, snippet: "" });
+        }
+        const snip = this.db.prepare(`SELECT snippet(fts, 0, '${MARK.open}', '${MARK.close}', '\u2026', 18) AS s FROM fts WHERE fts MATCH ? AND rowid = ?`);
+        return [...hits.values()].map(({ id, ...h }) => ({ ...h, snippet: snip.get(match, id)?.s ?? "" }));
+      }
+      close() {
+        this.db.close();
+      }
+    };
+  }
+});
+
+// server/search-worker.ts
+var search_worker_exports = {};
+import { parentPort, workerData } from "node:worker_threads";
+var index, post;
+var init_search_worker = __esm({
+  "server/search-worker.ts"() {
+    "use strict";
+    init_search_index();
+    index = new SearchIndex(workerData.file);
+    post = (m) => parentPort.postMessage(m);
+    parentPort.on("message", async (m) => {
+      try {
+        if ("sync" in m) {
+          await index.sync(m.sync, (done, total) => post({ progress: { done, total } }));
+          post({ id: m.id, result: null });
+        } else post({ id: m.id, result: index.query(m.q) });
+      } catch (e) {
+        post({ id: m.id, error: String(e?.message ?? e) });
+      }
+    });
+  }
+});
+
 // server/scan-worker.ts
 var scan_worker_exports = {};
-import { parentPort } from "node:worker_threads";
+import { parentPort as parentPort2 } from "node:worker_threads";
 var init_scan_worker = __esm({
   "server/scan-worker.ts"() {
     "use strict";
     init_scanner();
-    parentPort.on("message", async (msg) => {
+    parentPort2.on("message", async (msg) => {
       try {
         const r = await scanFile(msg.projectsDir, msg.file, msg.prev, msg.opts);
-        parentPort.postMessage({ id: msg.id, result: r });
+        parentPort2.postMessage({ id: msg.id, result: r });
       } catch (e) {
-        parentPort.postMessage({ id: msg.id, error: String(e?.message ?? e) });
+        parentPort2.postMessage({ id: msg.id, error: String(e?.message ?? e) });
       }
     });
   }
 });
 
 // server/bundle.ts
-import { isMainThread } from "node:worker_threads";
+import { isMainThread, workerData as workerData2 } from "node:worker_threads";
 if (isMainThread) await Promise.resolve().then(() => (init_index(), index_exports));
+else if (workerData2?.role === "search") await Promise.resolve().then(() => (init_search_worker(), search_worker_exports));
 else await Promise.resolve().then(() => (init_scan_worker(), scan_worker_exports));

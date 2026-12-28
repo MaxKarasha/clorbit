@@ -7,6 +7,7 @@ import { mockAbout, mockLimits, mockLimitsHistory } from './limits';
 import { mockReplay } from './replay';
 import { mockProcs } from './procs';
 import { mockAgentChanges } from './changes';
+import { mockSearch, mockSearchText } from './search';
 import { mockSkillDetail, mockSkillFile, mockSkills } from './skills';
 
 /** 'YYYY-MM-DD' (local day; `end` = its last millisecond) or epoch ms. */
@@ -68,6 +69,8 @@ export function mockResolve(path: string): unknown {
     const to = tsOf(q.get('to'), true, now);
     return mockLimitsHistory(tsOf(q.get('from'), false, to - 7 * 86_400_000), to, now);
   }
+  if (p === '/api/search') return mockSearch(q.get('q') ?? '', last90());
+  if (p === '/api/search/text') return mockSearchText(q.get('q') ?? '', last90());
   if (p === '/api/skills') return mockSkills(range);
   const sk = p.match(/^\/api\/skills\/([^/]+)(\/file)?$/);
   if (sk) return sk[2] ? mockSkillFile(decodeURIComponent(sk[1]), q.get('rel') ?? '') : mockSkillDetail(decodeURIComponent(sk[1]), range);

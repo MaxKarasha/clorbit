@@ -1,11 +1,13 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AgentChanges, AgentNode, SessionDetail, TimelineItem } from '@shared/api';
+import { resumeCommand } from '@shared/resume';
 import { t, tp, type MsgKey } from '../i18n';
 import { useApi, useData } from '../lib/api';
 import TerminalButton from '../components/TerminalButton';
 import RenameTitle from '../components/RenameTitle';
 import { alpha, branchColor, modelColor, shade, STATUS } from '../lib/colors';
 import { fmtCompact, fmtDateTime, fmtDuration, fmtInt, fmtModel, fmtPct, fmtTime, fmtTokens, sumTokens } from '../lib/format';
+import { copyText } from '../lib/clipboard';
 import { href } from '../lib/router';
 import TurnsChart from '../components/charts/TurnsChart';
 import { Legend } from '../components/charts/small';
@@ -21,6 +23,22 @@ export default function SessionPage({ id }: { id: string }) {
   if (q.error && !q.data) return <ErrorState message={q.error} onRetry={q.reload} />;
   if (!q.data) return <Loading />;
   return <Body d={q.data} />;
+}
+
+/** Copies `cd <folder> && claude --resume <id>`: continuing a session is the user's own step in a terminal. */
+function ResumeButton({ cwd, id }: { cwd: string; id: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [done]);
+  const cmd = resumeCommand(cwd, id);
+  return (
+    <button type="button" className="btn" title={cmd} aria-live="polite" onClick={() => void copyText(cmd).then(() => setDone(true))}>
+      {done ? `✓ ${t('cmdk.copied')}` : t('session.resume')}
+    </button>
+  );
 }
 
 interface FlatAgent {
@@ -74,6 +92,7 @@ function Body({ d }: { d: SessionDetail }) {
             {t('session.replay')}
           </a>
           {liveSession && <TerminalButton sessionId={s.sessionId} info={liveSession.terminal} className="btn" />}
+          {!d.archived && s.project !== 'Cowork' && <ResumeButton cwd={s.cwd} id={s.sessionId} />}
           <span className="mono">{fmtDateTime(s.startedAt)}</span>
           <span className="sep">·</span>
           <span>{fmtDuration(s.durationMs)}</span>

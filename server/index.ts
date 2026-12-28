@@ -18,6 +18,7 @@ import { readPlan } from './plan';
 import { ProcsScanner } from './procs';
 import { RecentEvents } from './recent-events';
 import { createHandler } from './routes';
+import { TextSearch } from './search';
 import { SettingsStore } from './settings';
 import { Store } from './store';
 import { TerminalLocator } from './terminal';
@@ -71,6 +72,7 @@ const procs = new ProcsScanner({
 });
 live.procsCount = () => procs.counts();
 const systemNotifier = new SystemNotifier();
+const textSearch = new TextSearch(store);
 new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
 
 function about(): AboutInfo {
@@ -116,7 +118,7 @@ const broadcast = (e: ServerEvent) => {
 live.on('event', broadcast);
 
 const server = http.createServer(createHandler({
-  store, live, hooks, hookLog, limitsLog, forecaster, settings, terminals, termKey, procs, systemNotifier, recent, clients, about, dbHealth, startedAt: t0,
+  store, live, hooks, hookLog, limitsLog, forecaster, settings, terminals, termKey, procs, systemNotifier, textSearch, recent, clients, about, dbHealth, startedAt: t0,
 }));
 
 // The CLI (plugin/app/cli.mjs) passes CLORBIT_PID_FILE: the file is written only once the port is ours,

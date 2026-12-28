@@ -524,6 +524,45 @@ export interface SkillDetail extends SkillDef {
 
 export interface SkillFileText { rel: string; text?: string; binary?: boolean; truncated?: boolean }
 
+// ---------- Search (⌘K) ----------
+
+export interface SearchSession {
+  sessionId: string;
+  title: string | null;
+  project: string;
+  cwd: string | null;
+  startedAt: number;
+  lastTs: number;
+  /** `claude --resume` can still open it: the transcript is on disk and it is not a Cowork session. */
+  resumable: boolean;
+}
+
+/** GET /api/search?q= — titles, projects, ids and skill names (in memory). Without `q`: the latest interactive sessions. */
+export interface SearchReport {
+  sessions: SearchSession[];
+  sessionsTotal: number;
+  skills: { id: string; name: string; group: string }[];
+}
+
+/** A session where the words were said, with its latest mention. */
+export interface SearchHit {
+  sessionId: string;
+  ts: number;
+  role: 'user' | 'assistant';
+  /** The subagent that said it; null — the main agent or you. */
+  agentId: string | null;
+  /** Messages of the session that match. */
+  count: number;
+  /** Text around the match; the matched words are between U+0001 and U+0002. */
+  snippet: string;
+}
+
+/** GET /api/search/text?q= — the text of conversations. `indexing`: the index is being built, more may come. */
+export interface SearchTextReport {
+  hits: (SearchHit & { session: SearchSession })[];
+  indexing: { done: number; total: number } | null;
+}
+
 // ---------- Replay (time machine) ----------
 
 /**
@@ -860,6 +899,8 @@ export interface AboutInfo {
 //   /api/skills/:id?from&to                     → SkillDetail (404 for an unknown id)
 //   /api/skills/:id/file?rel=                   → SkillFileText (rel must be one of the skill's files)
 //   POST /api/skills/:id/open                  → SkillOpenResult (body SkillOpenRequest; a local page only)
+//   /api/search?q=                              → SearchReport (sessions by title/project/id, skills; no q: recent sessions)
+//   /api/search/text?q=                         → SearchTextReport (what was said in sessions; starts the search worker)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
 //   /api/procs                                  → ProcsReport (processes started by sessions; macOS and Linux)
 //   POST /api/procs/stop                        → ProcStopResult (body ProcStopRequest; a local page only; sent only

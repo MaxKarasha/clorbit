@@ -5,6 +5,7 @@ import { fmtInt, fmtPct } from '../lib/format';
 import { href, presetLabel, RANGE_PRESETS, setQuery, useRange, useRoute } from '../lib/router';
 import { ProfileButton } from './ProfileButton';
 import { DemoStrip, ServerOffline } from './ServerState';
+import SearchButton from '../palette/SearchButton';
 import Starfield from './Starfield';
 import { cx } from './ui';
 
@@ -122,6 +123,7 @@ export default function AnalyticsLayout({ children }: { children: ReactNode }) {
         </div>
         <div className="topnav__right">
           <RangePicker />
+          <SearchButton />
           <ProfileButton />
         </div>
         {demo && <DemoStrip />}

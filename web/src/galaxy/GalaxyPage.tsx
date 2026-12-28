@@ -16,6 +16,7 @@ import { ChangesSection } from './AgentChanges';
 import { AgentPanel, ClusterPanel, findAgent, Legend, SessionPanel, type PinState } from './panels';
 import { galaxyView, isCowork, type ClusterInfo } from './plan';
 import { clusterPinKey, prunePins, starPinKey, withoutPin, withPin, type Pins } from './gravity';
+import SearchButton from '../palette/SearchButton';
 import { AgentCrumbs, usePanelFlag, useReduceMotion, ZoomPad } from './shared';
 import StatusMetrics from './StatusMetrics';
 import './galaxy.css';
@@ -233,6 +234,7 @@ export default function GalaxyPage() {
           <a className="gx-btn" href={href('/analytics/overview')}>{t('gx.nav.analytics')}</a>
           <a className="gx-btn" href={href('/analytics/context')}>{t('gx.nav.context')}</a>
           <a className="gx-btn" href={href('/insights')}>{t('gx.nav.insights')}</a>
+          <SearchButton />
           <ProfileButton
             className="prof--gx"
             galaxy={{
