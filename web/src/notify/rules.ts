@@ -3,7 +3,7 @@ import type { NotifyEventType, Settings } from '@shared/api';
 import type { NotifyEvent } from '@shared/notify';
 import { isSilenced } from '@shared/settings';
 import { t, type MsgKey } from '../i18n';
-import { fmtDuration, fmtTime, fmtTokens } from '../lib/format';
+import { fmtBytes, fmtDuration, fmtTime, fmtTokens } from '../lib/format';
 
 export interface ChannelContext {
   now: number;
@@ -68,6 +68,8 @@ export function notifyBody(ev: NotifyEvent): string {
         : t('nb.limitHitText', { p, text: ev.text ?? '' });
     case 'cache_expiring':
       return t('nb.cacheExpiring', { p, time: ev.at ? fmtTime(ev.at) : '—', tok: fmtTokens(ev.tokens ?? 0) });
+    case 'storage_large':
+      return t('nb.storageLarge', { size: fmtBytes(ev.bytes ?? 0) });
     case 'skill_duplicate':
       return t('nb.skillDuplicate', { name: ev.skill ?? '', copies: (ev.copies ?? []).map((k) => (k.includes(':') ? k.slice(0, k.indexOf(':')) : t('nb.ownCopy'))).join(', ') });
   }
@@ -87,6 +89,7 @@ export const EVENT_COLOR: Record<NotifyEventType, string> = {
   limit_forecast: '#ffd36e',
   limit_hit: '#ff6b6b',
   cache_expiring: '#7fd4ff',
+  storage_large: '#ff5c7a',
   skill_duplicate: '#d9b8ff',
 };
 

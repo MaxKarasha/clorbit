@@ -244,6 +244,15 @@ describe('NotifyDetector: duplicate skills', () => {
   const dup = (name: string, copies: string[]) => ({ name, copies, sessionId: 's1', project: 'proj', at: 0 });
   const withDups = (now: number, dups: ReturnType<typeof dup>[], done = true): DetectSnapshot => ({ ...snap(now, []), skillDuplicates: dups, scan: { done } });
 
+  it('the size warning: once when it appears, again only after it went away', () => {
+    const d = new NotifyDetector();
+    const at = (now: number, warn: boolean) => types(d.onSnapshot({ ...snap(now, []), storage: { bytes: 5, warn } }));
+    expect([at(1000, false), at(2000, true), at(3000, true), at(4000, false), at(5000, true)]).toEqual([[], ['storage_large'], [], [], ['storage_large']]);
+    const late = new NotifyDetector();
+    late.onSnapshot({ ...snap(1000, []), storage: { bytes: 5, warn: true } });
+    expect(types(late.onSnapshot({ ...snap(2000, []), storage: { bytes: 5, warn: true } }))).toEqual([]);
+  });
+
   it('names already listed twice at the baseline are not news; a new one notifies once', () => {
     const d = new NotifyDetector();
     expect(d.onSnapshot(withDups(1000, [dup('a', ['a', 'p:a'])])).events).toEqual([]);

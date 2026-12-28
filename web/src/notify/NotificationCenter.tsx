@@ -9,6 +9,7 @@ import { useDemo } from '../lib/demo';
 import { getAbout, getSettings, loadAbout, updateSettings, useSettings } from '../lib/settings';
 import Inbox, { WelcomeBack } from '../inbox/Inbox';
 import { inboxSnapshot, resetInbox, watchPresence } from '../inbox/store';
+import StorageCard from '../storage/StorageCard';
 import { canOpen, feed, openNotification } from './feed';
 import { channelsFor, EVENT_COLOR, eventLabel, notifyBody, pruneToasts, pushToast, type Toast } from './rules';
 import { playSound, unlockAudioOnGesture } from './sound';
@@ -126,7 +127,8 @@ export default function NotificationCenter() {
       });
       if (ch.sound) playSound(ev.type, s.sound.theme, s.sound.volume);
       if (ch.browser) browserNotify(ev, notifyBody(ev));
-      if (ch.toast) next = pushToast(next ?? [], ev, ++nextId.current, now);
+      // The size warning has a card of its own that stays (StorageCard).
+      if (ch.toast && ev.type !== 'storage_large') next = pushToast(next ?? [], ev, ++nextId.current, now);
     }
     if (next || res.resolved.length) {
       const added = next ?? [];
@@ -176,6 +178,7 @@ export default function NotificationCenter() {
     <>
     <Inbox />
     <section className="toasts" aria-label={t('toast.region')} aria-live="polite">
+      <StorageCard />
       <WelcomeBack />
       {toasts.map((x) => (
         <div key={x.id} className={`toast toast--${x.type}`} style={{ ['--acc' as string]: EVENT_COLOR[x.type] }} role={x.type === 'session_waiting' ? 'alert' : 'status'}>

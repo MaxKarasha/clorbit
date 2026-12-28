@@ -61,7 +61,7 @@ afterAll(() => {
 describe('reading routes', () => {
   it.each([
     '/api/health', '/api/live', '/api/settings', '/api/about', '/api/events/recent', '/api/analytics/overview',
-    '/api/analytics/attribution', '/api/analytics/sessions', '/api/skills', '/api/insights', '/api/insights/applied', '/api/procs',
+    '/api/analytics/attribution', '/api/analytics/sessions', '/api/skills', '/api/insights', '/api/insights/applied', '/api/procs', '/api/storage',
     '/api/limits/history', '/api/limits/forecast', '/api/debug/scan', '/api/debug/db',
     `/api/session/${SID}`, `/api/session/${SID}/replay`, `/api/session/${SID}/agent/main/changes`,
   ])('GET %s → 200 JSON, never cached', async (p) => {
@@ -148,7 +148,7 @@ describe('reading routes', () => {
 
 describe('writing routes', () => {
   const guarded: [string, string][] = [
-    ['PUT', '/api/settings'], ['POST', `/api/session/${SID}/terminal`], ['POST', '/api/skills/x/open'], ['POST', '/api/procs/stop'],
+    ['PUT', '/api/settings'], ['POST', `/api/session/${SID}/terminal`], ['POST', '/api/skills/x/open'], ['POST', '/api/procs/stop'], ['POST', '/api/storage/clean'],
   ];
 
   it.each(guarded)('%s %s: a local page only, JSON only', async (method, p) => {
@@ -165,6 +165,13 @@ describe('writing routes', () => {
     expect(await status('/api/skills/x/open', post('{'))).toBe(400);
     expect(await status('/api/procs/stop', post('{'))).toBe(400);
     expect(await status('/api/procs/stop', post('{"pid":1,"start":1,"pids":[1]}'))).toBe(400);
+  });
+
+  it('storage cleanup: only known actions, and history only for the offered periods', async () => {
+    for (const b of ['{', '{}', '{"action":"all"}', '{"action":"history"}', `{"action":"history","before":${Date.now()},"sessions":1}`]) expect(await status('/api/storage/clean', post(b))).toBe(400);
+    const { older } = (await (await req('/api/storage')).json()) as { older: { before: number }[] };
+    const r = await req('/api/storage/clean', post(JSON.stringify({ action: 'history', before: older[0].before, sessions: 1 })));
+    expect(await r.json()).toMatchObject({ ok: false, error: 'changed' });
   });
 
   it('settings are saved; unknown targets are refused', async () => {

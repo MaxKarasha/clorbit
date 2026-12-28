@@ -309,6 +309,8 @@ export interface LiveSnapshot {
   procs?: ProcsCount | null;
   /** Additive (0.11+): skill names listed more than once in the skill listing of sessions from the last 24 h. */
   skillDuplicates?: SkillDuplicate[];
+  /** Additive (0.13+): the size of Clorbit's own data on disk; warn: past the warning size and not put off. */
+  storage?: StorageState | null;
   scan: { done: boolean; filesTotal: number; filesDone: number };
 }
 
@@ -562,6 +564,32 @@ export interface SearchTextReport {
   hits: (SearchHit & { session: SearchSession })[];
   indexing: { done: number; total: number } | null;
 }
+
+// ---------- Clorbit's own data on disk ----------
+
+export interface StorageState { bytes: number; warn: boolean }
+
+/** GET /api/storage. `bytes` is what the files take; the parts and `frees` are estimates. */
+export interface StorageReport {
+  bytes: number;
+  warnBytes: number;
+  toolDays: number;
+  /** The log of hook events (tool events go after `toolDays`, the rest after 90 days). */
+  events: { bytes: number; rows: number };
+  /** Summaries of sessions: all analytics is made of them. Never deleted by itself. */
+  history: { bytes: number; sessions: number; from: number | null };
+  /** The ⌘K text index; built again by the next search. */
+  search: { bytes: number };
+  /** Keeping tool events for `days` would free this now. */
+  tools: { days: number; frees: number }[];
+  /** Archived sessions (their transcripts are gone from disk) last active before `before`. */
+  older: { months: number; before: number; sessions: number; frees: number }[];
+}
+
+/** POST /api/storage/clean, after the user confirmed. history: `before` and `sessions` as shown in the confirmation;
+ *  if they no longer match, nothing is deleted. events: applies Settings.storage.toolDays now. */
+export type StorageAction = { action: 'events' } | { action: 'search' } | { action: 'history'; before: number; sessions: number };
+export interface StorageResult { ok: boolean; removed: number; freed: number; error?: 'changed' }
 
 // ---------- Since your last visit ----------
 
@@ -823,9 +851,10 @@ export type NotifyEventType =
   | 'limit_forecast'    // the forecast says the 5 h window runs out well before its reset
   | 'limit_hit'         // a session's request was refused by a subscription limit (0.10+)
   | 'cache_expiring'    // an idle or waiting session's 1 h prompt cache expires in 5 min (0.10+)
+  | 'storage_large'     // Clorbit's own database passed the warning size (0.13+)
   | 'skill_duplicate';  // a new session's skill listing has the same skill name more than once (0.11+)
 
-export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast', 'limit_hit', 'cache_expiring', 'skill_duplicate'];
+export const NOTIFY_EVENTS: NotifyEventType[] = ['session_waiting', 'session_done', 'subagent_finished', 'subagent_spawned', 'compaction', 'context_high', 'limit_high', 'limit_forecast', 'limit_hit', 'cache_expiring', 'storage_large', 'skill_duplicate'];
 
 export type NotifyChannel = 'sound' | 'browser' | 'toast' | 'system';
 
@@ -867,6 +896,9 @@ export interface Settings {
   terminal: { app: TerminalChoice };
   /** Which app "Open in editor" uses for skill files. */
   editor: { app: EditorChoice };
+  /** Clorbit's own data (0.13+). toolDays: how long tool events of the hook log are kept (TOOL_DAYS in shared/settings.ts);
+   *  snoozedMb: the database size at which the size warning was put off (0 = never). */
+  storage: { toolDays: number; snoozedMb: number };
   /** Names you gave sessions in Clorbit, by session id (Additive, 0.7+). Kept in Clorbit's own database — never written to
    *  ~/.claude; a PUT replaces the whole map (at most MAX_SESSION_NAMES, see shared/settings.ts). */
   sessionNames: Record<string, string>;
@@ -891,6 +923,7 @@ export const DEFAULT_SETTINGS: Settings = {
     limit_forecast: rule(true, false, true),
     limit_hit: rule(true, true, true),
     cache_expiring: rule(false, true, true, true),
+    storage_large: rule(false, true, true, true),
     skill_duplicate: rule(false, false, true),
   },
   sound: { enabled: true, volume: 0.6, theme: 'orbit' },
@@ -900,6 +933,7 @@ export const DEFAULT_SETTINGS: Settings = {
   recommendations: { unusedDays: 30, dismissed: [], applied: [] },
   terminal: { app: 'auto' },
   editor: { app: 'auto' },
+  storage: { toolDays: 14, snoozedMb: 0 },
   sessionNames: {},
 };
 
@@ -950,6 +984,8 @@ export interface AboutInfo {
 //   /api/search?q=                              → SearchReport (sessions by title/project/id, skills; no q: recent sessions)
 //   /api/search/text?q=                         → SearchTextReport (what was said in sessions; starts the search worker)
 //   /api/since?ts=                              → SinceReport (what happened after `ts`)
+//   /api/storage                                → StorageReport (what Clorbit's own data takes and what can be freed)
+//   POST /api/storage/clean                     → StorageResult (body StorageAction; a local page only, after a confirmation)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
 //   /api/procs                                  → ProcsReport (processes started by sessions; macOS and Linux)
 //   POST /api/procs/stop                        → ProcStopResult (body ProcStopRequest; a local page only; sent only

@@ -121,6 +121,7 @@ export function notificationBody(ev: NotifyEvent, lang: Lang): string {
     case 'cache_expiring': return notifyText(lang, 'cacheExpiring', {
       p, time: ev.at ? clockText(ev.at) : '—', tok: notifyText(lang, 'tokK', { n: Math.round((ev.tokens ?? 0) / 1000) }),
     });
+    case 'storage_large': return notifyText(lang, 'storageLarge', { mb: Math.round((ev.bytes ?? 0) / 1048576) });
     case 'skill_duplicate': return notifyText(lang, 'skillDuplicate', {
       name: ev.skill ?? '', copies: copyLabels(ev.copies, notifyText(lang, 'ownCopy')),
     });

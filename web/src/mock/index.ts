@@ -3,6 +3,7 @@ import { pickOverview } from '@shared/insights';
 import { mockSessionPageRecommendations } from './recommendations';
 import { demoValue } from '../lib/demo';
 import { mockAttribution, mockInsights, mockLive, mockOverview, mockSessionDetail, mockSessions } from './fixtures';
+import { mockStorage } from './storage';
 import { mockAbout, mockLimits, mockLimitsHistory } from './limits';
 import { mockReplay } from './replay';
 import { mockProcs } from './procs';
@@ -71,6 +72,7 @@ export function mockResolve(path: string): unknown {
     const to = tsOf(q.get('to'), true, now);
     return mockLimitsHistory(tsOf(q.get('from'), false, to - 7 * 86_400_000), to, now);
   }
+  if (p === '/api/storage') return mockStorage();
   if (p === '/api/since') return mockSince(Number(q.get('ts')), last90());
   if (p === '/api/search') return mockSearch(q.get('q') ?? '', last90());
   if (p === '/api/search/text') return mockSearchText(q.get('q') ?? '', last90());

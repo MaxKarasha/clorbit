@@ -168,6 +168,24 @@ export class Store extends EventEmitter {
 
   isMissing(file: string): boolean { return this.missing.has(file); }
 
+  /** Drops archived summaries for good, from memory and the database. A transcript still on disk is never dropped: it
+   *  would come back with the next scan. */
+  forget(paths: string[]): number {
+    const gone = paths.filter((p) => this.missing.has(p));
+    if (!gone.length) return 0;
+    this.db?.deleteSummaries(gone);
+    for (const p of gone) {
+      const s = this.files.get(p);
+      this.files.delete(p);
+      this.missing.delete(p);
+      this.dirtyPaths.delete(p);
+      const set = s && this.bySession.get(s.sessionId);
+      if (set) { set.delete(p); if (!set.size) this.bySession.delete(s.sessionId); }
+    }
+    this.version++;
+    return gone.length;
+  }
+
   /** Kept for API compatibility: removal now archives instead of dropping. */
   remove(file: string) { this.markMissing(file); }
 

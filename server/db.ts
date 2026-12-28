@@ -104,6 +104,8 @@ export class ClorbitDb {
     const { DatabaseSync } = loadSqlite();
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
+    // Only a new, empty file takes this; see reclaim() for the others.
+    this.db.exec('PRAGMA auto_vacuum = INCREMENTAL;');
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
     this.migrate();
   }
@@ -230,6 +232,43 @@ export class ClorbitDb {
     this.upsertSummaries(files.map((summary) => ({ summary, missingSince: null })));
     this.setMeta('json_import', JSON.stringify({ at: Date.now(), file, count: files.length, skipped }));
     return { file, count: files.length, skipped };
+  }
+
+  /** Bytes on disk: the database and its write-ahead log. */
+  diskBytes(): number {
+    const size = (f: string) => { try { return fs.statSync(f).size; } catch { return 0; } };
+    return size(this.file) + size(this.file + '-wal');
+  }
+
+  /**
+   * Gives free pages back to the disk. The first time the file is rewritten (VACUUM), because databases created before
+   * 0.13 cannot shrink otherwise; later calls only cut the free end off, in small steps.
+   */
+  async reclaim(freeDisk: () => number = () => Infinity): Promise<void> {
+    const n = (sql: string) => Number(Object.values(this.db.prepare(sql).get() as object)[0]);
+    const free = n('PRAGMA freelist_count') * n('PRAGMA page_size');
+    if (n('PRAGMA auto_vacuum') !== 2) {
+      const live = (n('PRAGMA page_count') - n('PRAGMA freelist_count')) * n('PRAGMA page_size');
+      // The new copy goes through a temporary file and the log.
+      if (freeDisk() < live * 3) return;
+      this.db.exec('PRAGMA auto_vacuum = INCREMENTAL; VACUUM;');
+    } else {
+      if (free < 1_000_000) return;
+      for (let left = n('PRAGMA freelist_count'); left > 0;) {
+        this.db.exec('PRAGMA incremental_vacuum(1000)');
+        const now = n('PRAGMA freelist_count');
+        if (now >= left) break;
+        left = now;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+    }
+    try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* a reader is busy: next time */ }
+  }
+
+  /** Removes summaries for good. */
+  deleteSummaries(paths: string[]) {
+    const st = this.stmt('DELETE FROM file_summaries WHERE path = ?');
+    this.tx(() => { for (const p of paths) st.run(p); });
   }
 
   stats(): DbStats {

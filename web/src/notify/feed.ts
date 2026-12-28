@@ -4,6 +4,7 @@
 // - toasts and browser notifications ask the galaxy to focus a session.
 import type { ClorbitEvent, LiveSnapshot } from '@shared/api';
 import { href } from '../lib/router';
+import { openSettings } from '../lib/settings';
 
 type Listener = { snapshot: (s: LiveSnapshot) => void; event: (e: ClorbitEvent) => void };
 
@@ -69,12 +70,16 @@ export function takePendingFocus(): FocusRequest | null {
 /** Where a notification leads when clicked: a duplicate skill to the Skills page's Tokens view (its recommendation
  *  card), everything else to its session in the galaxy. */
 export function canOpen(ev: { type: string; sessionId: string | null }): boolean {
-  return ev.type === 'skill_duplicate' || !!ev.sessionId;
+  return ev.type === 'skill_duplicate' || ev.type === 'storage_large' || !!ev.sessionId;
 }
 
 export function openNotification(ev: { type: string; sessionId: string | null }) {
   if (ev.type === 'skill_duplicate') {
     window.location.hash = href('/analytics/attribution', { view: 'tokens' }).slice(1);
+    return;
+  }
+  if (ev.type === 'storage_large') {
+    openSettings(null, 'storage');
     return;
   }
   focusSession(ev.sessionId);

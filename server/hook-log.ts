@@ -1,9 +1,14 @@
-// Hook event log: trimmed payloads in SQLite, 90-day retention, and "waiting for
-// the user" intervals derived from the event stream.
+// Hook event log in SQLite and "waiting for the user" intervals derived from it. Tool events, nearly all of the log, are
+// kept for Settings.storage.toolDays; the rest, and the tool events that closed a wait, for 90 days.
 import type { ClorbitDb } from './db';
 
-export const HOOK_RETENTION_MS = 90 * 24 * 3_600_000;
-export const MAX_PAYLOAD_BYTES = 4096;
+const DAY_MS = 24 * 3_600_000;
+export const HOOK_RETENTION_MS = 90 * DAY_MS;
+/** Rows per step of the cleanup: between steps the server answers requests. */
+const CLEAN_CHUNK = 2000;
+const TOOL_EVENTS = "'PreToolUse', 'PostToolUse', 'PostToolUseFailure'";
+/** Longest command, path, URL or message kept from an event. */
+export const MAX_FIELD = 200;
 /** A single wait longer than this is treated as "walked away", and capped. */
 export const WAIT_CAP_MS = 6 * 3_600_000;
 /** Newest tool events read to learn how long calls take (HookLog.permissionEvents). */
@@ -19,50 +24,32 @@ export interface HookRow {
   payload: string;
 }
 
+/** Lets waiting requests run between two steps. */
+const breathe = () => new Promise<void>((r) => setTimeout(r, 5));
+
 const str = (v: unknown, n: number) => {
   const s = String(v);
   return s.length > n ? s.slice(0, n) + '…' : s;
 };
 
-function trimShallow(v: unknown, maxStr: number, maxKeys: number): unknown {
-  if (typeof v === 'string') return str(v, maxStr);
-  if (v === null || typeof v !== 'object') return v;
-  if (Array.isArray(v)) return `[array:${v.length}]`;
-  const out: Record<string, unknown> = {};
-  let n = 0;
-  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-    if (++n > maxKeys) { out._more = true; break; }
-    out[k] = typeof x === 'string' ? str(x, maxStr) : x !== null && typeof x === 'object' ? (Array.isArray(x) ? `[array:${x.length}]` : '[object]') : x;
-  }
-  return out;
-}
-
 /**
- * Keeps the useful, small part of a hook payload: top-level scalars, a shallow
- * tool_input with short strings, and only the size of tool_response. The result
- * is guaranteed to be at most MAX_PAYLOAD_BYTES of UTF-8.
+ * The few fields of a hook payload that Clorbit reads back: which call it was and what it ran on (for permission
+ * hints), the folder, and a notification's message. Everything else is already in columns or not needed, and never
+ * stored — tool inputs and outputs in particular.
  */
 export function trimHookPayload(body: Record<string, unknown>): string {
-  const build = (maxStr: number, withInput: boolean) => {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(body)) {
-      if (k === 'tool_response') {
-        let size = 0;
-        try { size = JSON.stringify(v)?.length ?? 0; } catch { /* circular — impossible for JSON input */ }
-        out.tool_response_chars = size;
-      } else if (k === 'tool_input') {
-        if (withInput) out.tool_input = trimShallow(v, Math.min(maxStr, 200), 12);
-      } else {
-        out[k] = trimShallow(v, maxStr, 12);
-      }
-    }
-    return JSON.stringify(out);
+  const out: Record<string, unknown> = {};
+  const keep = (from: Record<string, unknown>, into: Record<string, unknown>, keys: string[]) => {
+    for (const k of keys) if (typeof from[k] === 'string' && from[k]) into[k] = str(from[k], MAX_FIELD);
   };
-  for (const [maxStr, withInput] of [[500, true], [120, true], [120, false], [40, false]] as const) {
-    const s = build(maxStr, withInput);
-    if (Buffer.byteLength(s) <= MAX_PAYLOAD_BYTES) return s;
+  keep(body, out, ['tool_use_id', 'cwd', 'message']);
+  const input = body.tool_input;
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const small: Record<string, unknown> = {};
+    keep(input as Record<string, unknown>, small, ['command', 'url', 'file_path', 'path']);
+    if (Object.keys(small).length) out.tool_input = small;
   }
-  return JSON.stringify({ hook_event_name: str(body.hook_event_name ?? '', 64), session_id: str(body.session_id ?? '', 64), truncated: true });
+  return JSON.stringify(out);
 }
 
 export function toHookRow(body: any, ts = Date.now()): HookRow | null {
@@ -210,19 +197,13 @@ export class HookLog {
   version = 0;
   private queue: HookRow[] = [];
   private timer: NodeJS.Timeout | null = null;
-  private pruneTimer: NodeJS.Timeout | null = null;
+  private stopped = false;
+  private cleaning: Promise<number> | null = null;
 
   constructor(private db: ClorbitDb | null) {}
 
-  /** Starts retention: once now, then daily. */
-  start() {
-    this.prune();
-    this.pruneTimer = setInterval(() => this.prune(), 24 * 3_600_000);
-    this.pruneTimer.unref?.();
-  }
-
   stop() {
-    if (this.pruneTimer) clearInterval(this.pruneTimer);
+    this.stopped = true;
     this.flush();
   }
 
@@ -252,16 +233,79 @@ export class HookLog {
     }
   }
 
-  prune(now = Date.now()): number {
-    if (!this.db) return 0;
-    try {
-      const r = this.db.stmt('DELETE FROM hook_events WHERE ts < ?').run(now - HOOK_RETENTION_MS);
-      if (r.changes) this.version++;
-      return Number(r.changes);
-    } catch (e) {
-      console.error('[clorbit] could not prune old hook events:', (e as Error).message);
+  /**
+   * Retention: tool events older than `toolDays`, everything older than 90 days. Runs in small steps; a second call
+   * while one runs joins it. Returns the number of deleted rows.
+   */
+  clean(toolDays: number, now = Date.now()): Promise<number> {
+    this.cleaning ??= this.runClean(toolDays, now).catch((e) => {
+      console.error('[clorbit] could not clean up old hook events:', (e as Error).message);
       return 0;
+    }).finally(() => { this.cleaning = null; });
+    return this.cleaning;
+  }
+
+  private async runClean(toolDays: number, now: number): Promise<number> {
+    if (!this.db) return 0;
+    this.flush();
+    await this.slim();
+    const all = now - HOOK_RETENTION_MS;
+    const tools = Math.max(all, now - toolDays * DAY_MS);
+    const keep = this.closing(all, tools);
+    let n = await this.deleteWhere(`ts < ${Math.floor(all)}`, new Set());
+    n += await this.deleteWhere(`ts < ${Math.floor(tools)} AND event IN (${TOOL_EVENTS})`, keep);
+    if (n) this.version++;
+    return n;
+  }
+
+  /** Tool events in [from, to) that say how a wait ended: without them it would seem to last until the turn's end. */
+  private closing(from: number, to: number): Set<number> {
+    const keep = new Set<number>();
+    const signals = this.db!.stmt("SELECT id, ts, session_id, event, tool FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL AND event IN ('Notification', 'PermissionRequest')")
+      .all(from, to) as { id: number; ts: number; session_id: string; event: string; tool: string | null }[];
+    const next = this.db!.stmt(`SELECT id FROM hook_events WHERE session_id = ? AND ts >= ? AND (ts > ? OR id > ?)
+      AND event IN (${TOOL_EVENTS}, 'UserPromptSubmit', 'Stop', 'SessionEnd') ORDER BY ts, id LIMIT 1`);
+    // The result of the call that was asked about (a few parallel calls of the same tool may answer first).
+    const results = this.db!.stmt("SELECT id FROM hook_events WHERE session_id = ? AND ts >= ? AND ts <= ? AND tool = ? AND event IN ('PostToolUse', 'PostToolUseFailure') ORDER BY ts, id LIMIT 20");
+    for (const s of signals) {
+      const e = next.get(s.session_id, s.ts, s.ts, s.id) as { id: number } | undefined;
+      if (e) keep.add(e.id);
+      if (s.event === 'PermissionRequest' && s.tool) for (const r of results.all(s.session_id, s.ts, s.ts + WAIT_CAP_MS, s.tool) as { id: number }[]) keep.add(r.id);
     }
+    return keep;
+  }
+
+  private async deleteWhere(where: string, keep: Set<number>): Promise<number> {
+    const find = this.db!.stmt(`SELECT id, ts FROM hook_events WHERE ${where} AND (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts, id LIMIT ${CLEAN_CHUNK}`);
+    const del = this.db!.stmt('DELETE FROM hook_events WHERE id = ?');
+    let at = { ts: -1, id: -1 };
+    let n = 0;
+    while (!this.stopped) {
+      const rows = find.all(at.ts, at.ts, at.id) as { id: number; ts: number }[];
+      if (!rows.length) break;
+      at = rows[rows.length - 1];
+      this.db!.tx(() => { for (const r of rows) if (!keep.has(r.id)) { del.run(r.id); n++; } });
+      await breathe();
+    }
+    return n;
+  }
+
+  /** Once: payloads written before 0.13 kept nearly the whole event; cut them down to what trimHookPayload keeps. */
+  private async slim() {
+    if (this.db!.getMeta('hooks_slim')) return;
+    const max = (this.db!.stmt('SELECT MAX(id) AS id FROM hook_events').get() as { id: number | null }).id ?? 0;
+    const f = (path: string) => `substr(json_extract(payload_json, '$.${path}'), 1, ${MAX_FIELD})`;
+    // json_patch drops the keys whose value is null.
+    const st = this.db!.stmt(`UPDATE hook_events SET payload_json = json_patch('{}', json_object(
+        'tool_use_id', ${f('tool_use_id')}, 'cwd', ${f('cwd')}, 'message', ${f('message')},
+        'tool_input', json_object('command', ${f('tool_input.command')}, 'url', ${f('tool_input.url')}, 'file_path', ${f('tool_input.file_path')}, 'path', ${f('tool_input.path')})))
+      WHERE id >= ? AND id < ? AND json_valid(payload_json)`);
+    for (let id = 0; id <= max; id += CLEAN_CHUNK) {
+      if (this.stopped) return;
+      this.db!.tx(() => st.run(id, id + CLEAN_CHUNK));
+      await breathe();
+    }
+    this.db!.setMeta('hooks_slim', '1');
   }
 
   /** Whether any hook event exists in [from, to). */

@@ -57,6 +57,23 @@ export function normalizeDismissed(v: unknown): string[] | null {
   return [...seen].slice(-MAX_DISMISSED);
 }
 
+/** Settings.storage.toolDays: the choices. */
+export const TOOL_DAYS = [7, 14, 30, 90] as const;
+/** "Delete history older than": the choices, months. */
+export const HISTORY_MONTHS = [3, 6, 12, 24] as const;
+/** The local midnight `months` months ago. */
+export function monthsAgo(months: number, now: number): number {
+  const d = new Date(now);
+  const day = d.getDate();
+  const t = new Date(d.getFullYear(), d.getMonth() - months, 1);
+  t.setDate(Math.min(day, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+  return t.getTime();
+}
+
+/** Clorbit warns when its data takes this much; put off, it warns again after this much more. */
+export const STORAGE_WARN_MB = 500;
+export const STORAGE_RESNOOZE_MB = 100;
+
 /** How many recommendations marked as done are kept (the newest win). */
 export const MAX_APPLIED = 100;
 /** A card marked as done stays away this long; if its problem is still there afterwards, it is shown again. */
@@ -112,6 +129,7 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
   if (!Array.isArray(out.recommendations.applied)) out.recommendations.applied = [];
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
   if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
+  if (!isObj(out.storage)) out.storage = cloneSettings(DEFAULT_SETTINGS).storage;
   if (typeof out.interface.showCowork !== 'boolean') out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
   if (!isObj(out.sessionNames)) out.sessionNames = {};
   if (!isObj(patch)) return out;
@@ -179,6 +197,11 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
   if (names) out.sessionNames = names;
   const tm = patch.terminal;
   if (isObj(tm) && isTerminalChoice(tm.app)) out.terminal.app = tm.app;
+  const sg = patch.storage;
+  if (isObj(sg)) {
+    if ((TOOL_DAYS as readonly unknown[]).includes(sg.toolDays)) out.storage.toolDays = sg.toolDays as number;
+    if (typeof sg.snoozedMb === 'number' && Number.isFinite(sg.snoozedMb)) out.storage.snoozedMb = Math.round(Math.min(1e7, Math.max(0, sg.snoozedMb)));
+  }
   const ed = patch.editor;
   if (isObj(ed) && isEditorChoice(ed.app)) out.editor.app = ed.app;
   return out;

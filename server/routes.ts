@@ -1,8 +1,8 @@
 // Every HTTP route in two tables: `writes` (POST / PUT, each with its guard) and `reads` (GET / HEAD).
 // index.ts wires the services and passes them in; nothing here keeps state.
 import type http from 'node:http';
-import { INSIGHT_PAGES, type AboutInfo, type InsightPage } from '../shared/api';
-import { RECOMMEND_DAYS } from '../shared/settings';
+import { INSIGHT_PAGES, type AboutInfo, type InsightPage, type StorageAction } from '../shared/api';
+import { HISTORY_MONTHS, monthsAgo, RECOMMEND_DAYS } from '../shared/settings';
 import { appliedResults } from './applied';
 import { attribution, overview, parseRange, sessions } from './analytics';
 import { sessionAgentChanges } from './changes';
@@ -26,6 +26,7 @@ import type { SettingsStore } from './settings';
 import { sinceReport } from './since';
 import { skillInventory } from './skills';
 import { skillDetail, skillFile, skillsReport } from './skills-api';
+import type { Storage } from './storage';
 import type { Store } from './store';
 import type { TerminalLocator } from './terminal';
 
@@ -43,6 +44,7 @@ export interface RouteDeps {
   procs: ProcsScanner;
   systemNotifier: SystemNotifier;
   textSearch: TextSearch;
+  storage: Storage;
   recent: RecentEvents;
   /** SSE clients with their language. */
   clients: Map<http.ServerResponse, Lang>;
@@ -158,7 +160,25 @@ export function createHandler(d: RouteDeps): http.RequestListener {
         ok(c, await d.procs.stopGroup(pid, start, pids));
       },
     },
+    {
+      // Deletes Clorbit's own data the user confirmed in the UI (never anything of Claude Code's).
+      method: 'POST', path: '/api/storage/clean', guard: 'local-json',
+      run: async (c) => {
+        let body: unknown;
+        try { body = JSON.parse(await readBody(c.req, 4_000)); } catch { return json(c.res, 400, { error: c.err.badJson }); }
+        const a = storageAction(body);
+        if (!a) return json(c.res, 400, { error: c.err.badJson });
+        ok(c, await d.storage.clean(a));
+      },
+    },
   ];
+
+  /** A cleanup request in a known shape; history only for the periods the page offers. */
+  const storageAction = (b: any): StorageAction | null => {
+    if (b?.action === 'events' || b?.action === 'search') return { action: b.action };
+    if (b?.action !== 'history' || !Number.isInteger(b.sessions) || b.sessions < 1) return null;
+    return HISTORY_MONTHS.some((m) => monthsAgo(m, Date.now()) === b.before) ? { action: 'history', before: b.before, sessions: b.sessions } : null;
+  };
 
   // The first match wins, so the catch-all session route comes after the longer ones.
   const reads: Route[] = [
@@ -240,6 +260,7 @@ export function createHandler(d: RouteDeps): http.RequestListener {
     { path: '/api/search', run: (c) => ok(c, searchMeta(store, searchQuery(c.q))) },
     { path: '/api/search/text', run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
     { path: '/api/since', run: (c) => ok(c, sinceReport(store, live.snapshot(c.lang), Number(c.q.get('ts')) || Date.now(), (id, main) => live.kindOf(id, main).kind)) },
+    { path: '/api/storage', run: (c) => ok(c, d.storage.report()) },
     { path: '/api/procs', run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: '/api/limits/history', run: (c) => { const r = parseTsRange(c.q); ok(c, d.limitsLog.history(r.from, r.to)); } },
     { path: '/api/limits/forecast', run: (c) => ok(c, d.forecaster.get(readLimits().limits)) },

@@ -8,6 +8,7 @@ import { Sounds } from './settings/Sounds';
 import { Dnd, Interface, Recommendations } from './settings/General';
 import { Editor, Terminal } from './settings/Apps';
 import { Connection } from './settings/Connection';
+import { Storage } from './settings/Storage';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -24,6 +25,8 @@ function Panel() {
     closeRef.current?.focus({ preventScroll: true });
     if (!demo) void loadAbout();
     const onKey = (e: KeyboardEvent) => {
+      // A confirmation on top of the panel has its own keys.
+      if (document.querySelector('.confirm-scrim')) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         e.preventDefault();
@@ -76,6 +79,7 @@ function Panel() {
           <Terminal demo={demo} />
           <Editor demo={demo} />
           <Recommendations />
+          <Storage demo={demo} offline={offline} focus={section === 'storage'} />
           <Connection demo={demo} offline={offline} focus={section === 'connection'} />
         </div>
       </div>

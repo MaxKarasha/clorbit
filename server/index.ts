@@ -20,6 +20,7 @@ import { RecentEvents } from './recent-events';
 import { createHandler } from './routes';
 import { TextSearch } from './search';
 import { SettingsStore } from './settings';
+import { Storage } from './storage';
 import { Store } from './store';
 import { TerminalLocator } from './terminal';
 import { setSessionNames } from './titles';
@@ -73,6 +74,8 @@ const procs = new ProcsScanner({
 live.procsCount = () => procs.counts();
 const systemNotifier = new SystemNotifier();
 const textSearch = new TextSearch(store);
+const storage = new Storage({ db, store, hookLog, settings, search: textSearch, dir: DATA_DIR });
+live.storageState = () => storage.current();
 new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
 
 function about(): AboutInfo {
@@ -118,7 +121,7 @@ const broadcast = (e: ServerEvent) => {
 live.on('event', broadcast);
 
 const server = http.createServer(createHandler({
-  store, live, hooks, hookLog, limitsLog, forecaster, settings, terminals, termKey, procs, systemNotifier, textSearch, recent, clients, about, dbHealth, startedAt: t0,
+  store, live, hooks, hookLog, limitsLog, forecaster, settings, terminals, termKey, procs, systemNotifier, textSearch, storage, recent, clients, about, dbHealth, startedAt: t0,
 }));
 
 // The CLI (plugin/app/cli.mjs) passes CLORBIT_PID_FILE: the file is written only once the port is ours,
@@ -143,7 +146,7 @@ server.listen(PORT, HOST, () => {
   console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
   live.start();
   procs.start();
-  hookLog.start();
+  storage.start();
   limitsLog.start();
   store.coldScan().then(() => {
     const st = store.stats;
@@ -155,6 +158,7 @@ const shutdown = () => {
   live.stop();
   procs.stop();
   limitsLog.stop();
+  storage.stop();
   try { hookLog.stop(); store.saveNow(); db?.close(); } catch { /* ignore on shutdown */ }
   for (const c of clients.keys()) c.end();
   if (ownsPidFile()) try { fs.unlinkSync(PID_FILE!); } catch { /* already gone */ }

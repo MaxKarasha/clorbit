@@ -1,9 +1,10 @@
 // Settings → Connection: a read-only summary of the server, hooks, limits source, plan and store.
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Plan } from '@shared/api';
 import { t } from '../../i18n';
 import { fmtAgo, fmtInt } from '../../lib/format';
 import { useAbout } from '../../lib/settings';
+import { useSectionFocus } from '../../lib/useSectionFocus';
 import { MOCK_PLAN } from '../../mock/limits';
 import LimitsHowTo from '../LimitsHowTo';
 import PlanBadge, { planLabel, planSince } from '../PlanBadge';
@@ -24,19 +25,7 @@ function PlanLine({ plan, demo = false }: { plan: Plan | null; demo?: boolean })
 
 export function Connection({ demo, offline, focus }: { demo: boolean; offline: boolean; focus: boolean }) {
   const a = useAbout();
-  const ref = useRef<HTMLDivElement>(null);
-  const scrolled = useRef(false);
-  // Opened from "how to connect": bring this section into view once its content is there.
-  useEffect(() => {
-    if (!focus || scrolled.current || (!a && !demo && !offline)) return;
-    scrolled.current = true;
-    const el = ref.current;
-    if (!el) return;
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    el.classList.add('set-sec--flash');
-    const id = window.setTimeout(() => el.classList.remove('set-sec--flash'), 1800);
-    return () => window.clearTimeout(id);
-  }, [focus, a, demo, offline]);
+  const ref = useSectionFocus(focus, !!a || demo || offline);
   let body: ReactNode;
   if (demo) {
     body = (

@@ -198,6 +198,7 @@ var init_db = __esm({
         const { DatabaseSync } = loadSqlite();
         if (file !== ":memory:") fs2.mkdirSync(path2.dirname(file), { recursive: true });
         this.db = new DatabaseSync(file);
+        this.db.exec("PRAGMA auto_vacuum = INCREMENTAL;");
         this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
         this.migrate();
       }
@@ -328,6 +329,50 @@ var init_db = __esm({
         this.setMeta("json_import", JSON.stringify({ at: Date.now(), file, count: files.length, skipped }));
         return { file, count: files.length, skipped };
       }
+      /** Bytes on disk: the database and its write-ahead log. */
+      diskBytes() {
+        const size = (f) => {
+          try {
+            return fs2.statSync(f).size;
+          } catch {
+            return 0;
+          }
+        };
+        return size(this.file) + size(this.file + "-wal");
+      }
+      /**
+       * Gives free pages back to the disk. The first time the file is rewritten (VACUUM), because databases created before
+       * 0.13 cannot shrink otherwise; later calls only cut the free end off, in small steps.
+       */
+      async reclaim(freeDisk = () => Infinity) {
+        const n = (sql) => Number(Object.values(this.db.prepare(sql).get())[0]);
+        const free = n("PRAGMA freelist_count") * n("PRAGMA page_size");
+        if (n("PRAGMA auto_vacuum") !== 2) {
+          const live2 = (n("PRAGMA page_count") - n("PRAGMA freelist_count")) * n("PRAGMA page_size");
+          if (freeDisk() < live2 * 3) return;
+          this.db.exec("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;");
+        } else {
+          if (free < 1e6) return;
+          for (let left = n("PRAGMA freelist_count"); left > 0; ) {
+            this.db.exec("PRAGMA incremental_vacuum(1000)");
+            const now = n("PRAGMA freelist_count");
+            if (now >= left) break;
+            left = now;
+            await new Promise((r) => setTimeout(r, 5));
+          }
+        }
+        try {
+          this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        } catch {
+        }
+      }
+      /** Removes summaries for good. */
+      deleteSummaries(paths) {
+        const st = this.stmt("DELETE FROM file_summaries WHERE path = ?");
+        this.tx(() => {
+          for (const p of paths) st.run(p);
+        });
+      }
       stats() {
         const one = (sql) => this.stmt(sql).get().n;
         const size = (f) => {
@@ -399,7 +444,7 @@ var init_api = __esm({
       xcode: "Xcode"
     };
     INSIGHT_PAGES = ["skills", "mcp", "startup", "tools", "subagents", "sessions", "overview", "limits", "session"];
-    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast", "limit_hit", "cache_expiring", "skill_duplicate"];
+    NOTIFY_EVENTS = ["session_waiting", "session_done", "subagent_finished", "subagent_spawned", "compaction", "context_high", "limit_high", "limit_forecast", "limit_hit", "cache_expiring", "storage_large", "skill_duplicate"];
     SOUND_THEMES = ["orbit", "minimal", "retro"];
     rule = (sound, browser, toast, browserHiddenOnly = false) => ({ sound, browser, browserHiddenOnly, toast, system: false });
     DEFAULT_SETTINGS = {
@@ -414,6 +459,7 @@ var init_api = __esm({
         limit_forecast: rule(true, false, true),
         limit_hit: rule(true, true, true),
         cache_expiring: rule(false, true, true, true),
+        storage_large: rule(false, true, true, true),
         skill_duplicate: rule(false, false, true)
       },
       sound: { enabled: true, volume: 0.6, theme: "orbit" },
@@ -423,6 +469,7 @@ var init_api = __esm({
       recommendations: { unusedDays: 30, dismissed: [], applied: [] },
       terminal: { app: "auto" },
       editor: { app: "auto" },
+      storage: { toolDays: 14, snoozedMb: 0 },
       sessionNames: {}
     };
   }
@@ -1034,45 +1081,19 @@ var init_editor = __esm({
 });
 
 // server/hook-log.ts
-function trimShallow(v, maxStr, maxKeys) {
-  if (typeof v === "string") return str(v, maxStr);
-  if (v === null || typeof v !== "object") return v;
-  if (Array.isArray(v)) return `[array:${v.length}]`;
-  const out = {};
-  let n = 0;
-  for (const [k, x] of Object.entries(v)) {
-    if (++n > maxKeys) {
-      out._more = true;
-      break;
-    }
-    out[k] = typeof x === "string" ? str(x, maxStr) : x !== null && typeof x === "object" ? Array.isArray(x) ? `[array:${x.length}]` : "[object]" : x;
-  }
-  return out;
-}
 function trimHookPayload(body) {
-  const build = (maxStr, withInput) => {
-    const out = {};
-    for (const [k, v] of Object.entries(body)) {
-      if (k === "tool_response") {
-        let size = 0;
-        try {
-          size = JSON.stringify(v)?.length ?? 0;
-        } catch {
-        }
-        out.tool_response_chars = size;
-      } else if (k === "tool_input") {
-        if (withInput) out.tool_input = trimShallow(v, Math.min(maxStr, 200), 12);
-      } else {
-        out[k] = trimShallow(v, maxStr, 12);
-      }
-    }
-    return JSON.stringify(out);
+  const out = {};
+  const keep = (from, into, keys) => {
+    for (const k of keys) if (typeof from[k] === "string" && from[k]) into[k] = str(from[k], MAX_FIELD);
   };
-  for (const [maxStr, withInput] of [[500, true], [120, true], [120, false], [40, false]]) {
-    const s = build(maxStr, withInput);
-    if (Buffer.byteLength(s) <= MAX_PAYLOAD_BYTES) return s;
+  keep(body, out, ["tool_use_id", "cwd", "message"]);
+  const input = body.tool_input;
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const small = {};
+    keep(input, small, ["command", "url", "file_path", "path"]);
+    if (Object.keys(small).length) out.tool_input = small;
   }
-  return JSON.stringify({ hook_event_name: str(body.hook_event_name ?? "", 64), session_id: str(body.session_id ?? "", 64), truncated: true });
+  return JSON.stringify(out);
 }
 function toHookRow(body, ts = Date.now()) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
@@ -1152,14 +1173,18 @@ function approvals(events, cap = WAIT_CAP_MS) {
   }
   return { approved, runs };
 }
-var HOOK_RETENTION_MS, MAX_PAYLOAD_BYTES, WAIT_CAP_MS, RUN_SAMPLE, str, WAIT_END, PERM_END, sameCall, HookLog;
+var DAY_MS, HOOK_RETENTION_MS, CLEAN_CHUNK, TOOL_EVENTS, MAX_FIELD, WAIT_CAP_MS, RUN_SAMPLE, breathe, str, WAIT_END, PERM_END, sameCall, HookLog;
 var init_hook_log = __esm({
   "server/hook-log.ts"() {
     "use strict";
-    HOOK_RETENTION_MS = 90 * 24 * 36e5;
-    MAX_PAYLOAD_BYTES = 4096;
+    DAY_MS = 24 * 36e5;
+    HOOK_RETENTION_MS = 90 * DAY_MS;
+    CLEAN_CHUNK = 2e3;
+    TOOL_EVENTS = "'PreToolUse', 'PostToolUse', 'PostToolUseFailure'";
+    MAX_FIELD = 200;
     WAIT_CAP_MS = 6 * 36e5;
     RUN_SAMPLE = 2e4;
+    breathe = () => new Promise((r) => setTimeout(r, 5));
     str = (v, n) => {
       const s = String(v);
       return s.length > n ? s.slice(0, n) + "\u2026" : s;
@@ -1175,15 +1200,10 @@ var init_hook_log = __esm({
       version = 0;
       queue = [];
       timer = null;
-      pruneTimer = null;
-      /** Starts retention: once now, then daily. */
-      start() {
-        this.prune();
-        this.pruneTimer = setInterval(() => this.prune(), 24 * 36e5);
-        this.pruneTimer.unref?.();
-      }
+      stopped = false;
+      cleaning = null;
       stop() {
-        if (this.pruneTimer) clearInterval(this.pruneTimer);
+        this.stopped = true;
         this.flush();
       }
       /** Queues a hook body; rows are written in one transaction shortly after. */
@@ -1215,16 +1235,79 @@ var init_hook_log = __esm({
           console.error("[clorbit] could not write hook events:", e.message);
         }
       }
-      prune(now = Date.now()) {
-        if (!this.db) return 0;
-        try {
-          const r = this.db.stmt("DELETE FROM hook_events WHERE ts < ?").run(now - HOOK_RETENTION_MS);
-          if (r.changes) this.version++;
-          return Number(r.changes);
-        } catch (e) {
-          console.error("[clorbit] could not prune old hook events:", e.message);
+      /**
+       * Retention: tool events older than `toolDays`, everything older than 90 days. Runs in small steps; a second call
+       * while one runs joins it. Returns the number of deleted rows.
+       */
+      clean(toolDays, now = Date.now()) {
+        this.cleaning ??= this.runClean(toolDays, now).catch((e) => {
+          console.error("[clorbit] could not clean up old hook events:", e.message);
           return 0;
+        }).finally(() => {
+          this.cleaning = null;
+        });
+        return this.cleaning;
+      }
+      async runClean(toolDays, now) {
+        if (!this.db) return 0;
+        this.flush();
+        await this.slim();
+        const all = now - HOOK_RETENTION_MS;
+        const tools = Math.max(all, now - toolDays * DAY_MS);
+        const keep = this.closing(all, tools);
+        let n = await this.deleteWhere(`ts < ${Math.floor(all)}`, /* @__PURE__ */ new Set());
+        n += await this.deleteWhere(`ts < ${Math.floor(tools)} AND event IN (${TOOL_EVENTS})`, keep);
+        if (n) this.version++;
+        return n;
+      }
+      /** Tool events in [from, to) that say how a wait ended: without them it would seem to last until the turn's end. */
+      closing(from, to) {
+        const keep = /* @__PURE__ */ new Set();
+        const signals = this.db.stmt("SELECT id, ts, session_id, event, tool FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL AND event IN ('Notification', 'PermissionRequest')").all(from, to);
+        const next = this.db.stmt(`SELECT id FROM hook_events WHERE session_id = ? AND ts >= ? AND (ts > ? OR id > ?)
+      AND event IN (${TOOL_EVENTS}, 'UserPromptSubmit', 'Stop', 'SessionEnd') ORDER BY ts, id LIMIT 1`);
+        const results = this.db.stmt("SELECT id FROM hook_events WHERE session_id = ? AND ts >= ? AND ts <= ? AND tool = ? AND event IN ('PostToolUse', 'PostToolUseFailure') ORDER BY ts, id LIMIT 20");
+        for (const s of signals) {
+          const e = next.get(s.session_id, s.ts, s.ts, s.id);
+          if (e) keep.add(e.id);
+          if (s.event === "PermissionRequest" && s.tool) for (const r of results.all(s.session_id, s.ts, s.ts + WAIT_CAP_MS, s.tool)) keep.add(r.id);
         }
+        return keep;
+      }
+      async deleteWhere(where, keep) {
+        const find = this.db.stmt(`SELECT id, ts FROM hook_events WHERE ${where} AND (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts, id LIMIT ${CLEAN_CHUNK}`);
+        const del = this.db.stmt("DELETE FROM hook_events WHERE id = ?");
+        let at = { ts: -1, id: -1 };
+        let n = 0;
+        while (!this.stopped) {
+          const rows = find.all(at.ts, at.ts, at.id);
+          if (!rows.length) break;
+          at = rows[rows.length - 1];
+          this.db.tx(() => {
+            for (const r of rows) if (!keep.has(r.id)) {
+              del.run(r.id);
+              n++;
+            }
+          });
+          await breathe();
+        }
+        return n;
+      }
+      /** Once: payloads written before 0.13 kept nearly the whole event; cut them down to what trimHookPayload keeps. */
+      async slim() {
+        if (this.db.getMeta("hooks_slim")) return;
+        const max = this.db.stmt("SELECT MAX(id) AS id FROM hook_events").get().id ?? 0;
+        const f = (path22) => `substr(json_extract(payload_json, '$.${path22}'), 1, ${MAX_FIELD})`;
+        const st = this.db.stmt(`UPDATE hook_events SET payload_json = json_patch('{}', json_object(
+        'tool_use_id', ${f("tool_use_id")}, 'cwd', ${f("cwd")}, 'message', ${f("message")},
+        'tool_input', json_object('command', ${f("tool_input.command")}, 'url', ${f("tool_input.url")}, 'file_path', ${f("tool_input.file_path")}, 'path', ${f("tool_input.path")})))
+      WHERE id >= ? AND id < ? AND json_valid(payload_json)`);
+        for (let id = 0; id <= max; id += CLEAN_CHUNK) {
+          if (this.stopped) return;
+          this.db.tx(() => st.run(id, id + CLEAN_CHUNK));
+          await breathe();
+        }
+        this.db.setMeta("hooks_slim", "1");
       }
       /** Whether any hook event exists in [from, to). */
       hasEvents(from, to) {
@@ -1779,6 +1862,7 @@ var init_i18n = __esm({
         limitHit: "{p} hit the {w} limit: it resets at {time}",
         limitHitText: "{p} hit a usage limit: {text}",
         cacheExpiring: "{p}: the prompt cache expires at {time}; the next turn would write {tok} of context again",
+        storageLarge: "Clorbit's data takes {mb} MB. Settings \u2192 Storage shows what can be freed",
         skillDuplicate: "{name} is now listed more than once: {copies}",
         ownCopy: "your own",
         tokK: "{n}K",
@@ -1805,6 +1889,7 @@ var init_i18n = __esm({
         limitHit: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442 ({w}): \u0441\u043A\u0438\u0434\u0430\u043D\u043D\u044F \u043E {time}",
         limitHitText: "{p} \u0443\u043F\u0435\u0440\u043B\u0430\u0441\u044F \u0432 \u043B\u0456\u043C\u0456\u0442: {text}",
         cacheExpiring: "{p}: \u043A\u0435\u0448 \u043F\u0440\u043E\u043C\u043F\u0442\u0456\u0432 \u0441\u043A\u0438\u043D\u0435\u0442\u044C\u0441\u044F \u043E {time}; \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0445\u0456\u0434 \u0437\u0430\u043F\u0438\u0448\u0435 {tok} \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0443 \u0437\u0430\u043D\u043E\u0432\u043E",
+        storageLarge: "\u0414\u0430\u043D\u0456 Clorbit \u0437\u0430\u0439\u043C\u0430\u044E\u0442\u044C {mb} \u041C\u0411. \u0423 \xAB\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u2192 \u0421\u0445\u043E\u0432\u0438\u0449\u0435\xBB \u0432\u0438\u0434\u043D\u043E, \u0449\u043E \u043C\u043E\u0436\u043D\u0430 \u0437\u0432\u0456\u043B\u044C\u043D\u0438\u0442\u0438",
         skillDuplicate: "{name} \u0442\u0435\u043F\u0435\u0440 \u0454 \u0432 \u0441\u043F\u0438\u0441\u043A\u0443 \u0441\u043A\u0456\u043B\u0456\u0432 \u043A\u0456\u043B\u044C\u043A\u0430 \u0440\u0430\u0437\u0456\u0432: {copies}",
         ownCopy: "\u0432\u043B\u0430\u0441\u043D\u0438\u0439",
         tokK: "{n} \u0442\u0438\u0441.",
@@ -2638,7 +2723,7 @@ function readLimits() {
     return { limits: null, capture: false };
   }
 }
-var DAY_MS, CACHE_TTL_1H, CACHE_TTL_5M, HEAD_BYTES, Live;
+var DAY_MS2, CACHE_TTL_1H, CACHE_TTL_5M, HEAD_BYTES, Live;
 var init_live = __esm({
   "server/live.ts"() {
     "use strict";
@@ -2651,7 +2736,7 @@ var init_live = __esm({
     init_titles();
     init_tree();
     init_util();
-    DAY_MS = 24 * 36e5;
+    DAY_MS2 = 24 * 36e5;
     CACHE_TTL_1H = 36e5;
     CACHE_TTL_5M = 3e5;
     HEAD_BYTES = 64 * 1024;
@@ -2670,6 +2755,8 @@ var init_live = __esm({
       terminalOf = null;
       /** Counters of processes started by sessions (server/procs.ts), for the Processes tab. */
       procsCount = null;
+      /** The size of Clorbit's own data (server/storage.ts). */
+      storageState = null;
       statusMem = /* @__PURE__ */ new Map();
       finishedMem = /* @__PURE__ */ new Map();
       cache = null;
@@ -2901,7 +2988,7 @@ var init_live = __esm({
         const now = Date.now();
         if (this.cache && now - this.cache.at < 500) return this.cache;
         const reasons = /* @__PURE__ */ new Map();
-        const cutoff = now - DAY_MS;
+        const cutoff = now - DAY_MS2;
         const today = localDate(now);
         const sessionIds = /* @__PURE__ */ new Set();
         for (const p of this.pids.values()) if (p.alive) sessionIds.add(p.sessionId);
@@ -3043,6 +3130,7 @@ var init_live = __esm({
           hooksInstalled: hookPluginEnabled() || this.hooks.installed,
           statuslineCapture: lim.capture,
           cowork: coworkSeen || this.hasCowork(),
+          storage: this.storageState ? this.storageState() : null,
           procs: this.procsCount ? this.procsCount() : null,
           skillDuplicates: skillDuplicatesOf(listings),
           scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone }
@@ -3099,6 +3187,7 @@ var init_notify = __esm({
       // dedupe keys → ts
       /** Skill names already known to be listed more than once. */
       dupKnown = /* @__PURE__ */ new Set();
+      storageWarned = false;
       get ready() {
         return this.baseline;
       }
@@ -3146,6 +3235,7 @@ var init_notify = __esm({
           const f2 = snap.limitsForecast?.fiveHour;
           if (f2 && forecastWarns(f2)) this.forecastNotified = f2.resetsAt;
           for (const d of snap.skillDuplicates ?? []) this.dupKnown.add(d.name);
+          this.storageWarned = !!snap.storage?.warn;
           this.baseline = true;
           return res;
         }
@@ -3209,6 +3299,10 @@ var init_notify = __esm({
           if (this.dupKnown.has(d.name)) continue;
           this.dupKnown.add(d.name);
           if (!scanning) res.events.push({ type: "skill_duplicate", ts: now, sessionId: null, project: d.project, skill: d.name, copies: d.copies });
+        }
+        if (snap.storage) {
+          if (snap.storage.warn && !this.storageWarned) res.events.push({ type: "storage_large", ts: now, sessionId: null, project: null, bytes: snap.storage.bytes });
+          this.storageWarned = snap.storage.warn;
         }
         this.gc(now);
         return res;
@@ -3318,6 +3412,13 @@ function normalizeDismissed(v) {
   }
   return [...seen].slice(-MAX_DISMISSED);
 }
+function monthsAgo(months, now) {
+  const d = new Date(now);
+  const day = d.getDate();
+  const t = new Date(d.getFullYear(), d.getMonth() - months, 1);
+  t.setDate(Math.min(day, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate()));
+  return t.getTime();
+}
 function normalizeApplied(v, now = Date.now()) {
   if (!Array.isArray(v)) return null;
   const by = /* @__PURE__ */ new Map();
@@ -3354,6 +3455,7 @@ function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
   if (!Array.isArray(out.recommendations.applied)) out.recommendations.applied = [];
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
   if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
+  if (!isObj(out.storage)) out.storage = cloneSettings(DEFAULT_SETTINGS).storage;
   if (typeof out.interface.showCowork !== "boolean") out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
   if (!isObj(out.sessionNames)) out.sessionNames = {};
   if (!isObj(patch)) return out;
@@ -3418,6 +3520,11 @@ function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
   if (names3) out.sessionNames = names3;
   const tm = patch.terminal;
   if (isObj(tm) && isTerminalChoice(tm.app)) out.terminal.app = tm.app;
+  const sg = patch.storage;
+  if (isObj(sg)) {
+    if (TOOL_DAYS.includes(sg.toolDays)) out.storage.toolDays = sg.toolDays;
+    if (typeof sg.snoozedMb === "number" && Number.isFinite(sg.snoozedMb)) out.storage.snoozedMb = Math.round(Math.min(1e7, Math.max(0, sg.snoozedMb)));
+  }
   const ed = patch.editor;
   if (isObj(ed) && isEditorChoice(ed.app)) out.editor.app = ed.app;
   return out;
@@ -3439,7 +3546,7 @@ function isSilenced(s, now = Date.now()) {
   const q2 = s.dnd.quietHours;
   return q2.enabled && inQuietHours(q2.from, q2.to, new Date(now));
 }
-var isObj, bool, HHMM, time, MAX_MUTE_MS, MAX_PINS, PIN_KEY, RECOMMEND_DAYS, MAX_DISMISSED, DISMISS_ID, MAX_SESSION_NAMES, MAX_SESSION_NAME, SESSION_ID, MAX_APPLIED, APPLIED_QUIET_MS, unit;
+var isObj, bool, HHMM, time, MAX_MUTE_MS, MAX_PINS, PIN_KEY, RECOMMEND_DAYS, MAX_DISMISSED, DISMISS_ID, MAX_SESSION_NAMES, MAX_SESSION_NAME, SESSION_ID, TOOL_DAYS, HISTORY_MONTHS, STORAGE_WARN_MB, STORAGE_RESNOOZE_MB, MAX_APPLIED, APPLIED_QUIET_MS, unit;
 var init_settings = __esm({
   "shared/settings.ts"() {
     "use strict";
@@ -3457,6 +3564,10 @@ var init_settings = __esm({
     MAX_SESSION_NAMES = 2e3;
     MAX_SESSION_NAME = 120;
     SESSION_ID = /^[\w-]{1,100}$/;
+    TOOL_DAYS = [7, 14, 30, 90];
+    HISTORY_MONTHS = [3, 6, 12, 24];
+    STORAGE_WARN_MB = 500;
+    STORAGE_RESNOOZE_MB = 100;
     MAX_APPLIED = 100;
     APPLIED_QUIET_MS = 30 * 864e5;
     unit = (v) => typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4 : null;
@@ -3528,6 +3639,8 @@ function notificationBody(ev, lang) {
         time: ev.at ? clockText(ev.at) : "\u2014",
         tok: notifyText(lang, "tokK", { n: Math.round((ev.tokens ?? 0) / 1e3) })
       });
+    case "storage_large":
+      return notifyText(lang, "storageLarge", { mb: Math.round((ev.bytes ?? 0) / 1048576) });
     case "skill_duplicate":
       return notifyText(lang, "skillDuplicate", {
         name: ev.skill ?? "",
@@ -5997,10 +6110,10 @@ function mcpLastUse(idx, key) {
 }
 function unusedFor(last, seen, env2) {
   const ref = last ?? seen ?? null;
-  return ref !== null && env2.now - ref >= env2.unusedDays * DAY_MS2;
+  return ref !== null && env2.now - ref >= env2.unusedDays * DAY_MS3;
 }
 function costWindow(store2, now, days = PROJECTION_DAYS) {
-  const from = now - days * DAY_MS2;
+  const from = now - days * DAY_MS3;
   const mains = [];
   const subs = [];
   let earliest = now;
@@ -6009,7 +6122,7 @@ function costWindow(store2, now, days = PROJECTION_DAYS) {
     (s.agentId === null ? mains : subs).push(s);
     if (s.firstTs < earliest) earliest = s.firstTs;
   }
-  const spanDays = Math.min(days, Math.max(1, (now - earliest) / DAY_MS2));
+  const spanDays = Math.min(days, Math.max(1, (now - earliest) / DAY_MS3));
   const avgStartup = mains.length ? mains.reduce((n, s) => n + startupTokens(s), 0) / mains.length : 0;
   return { mains, subs, spanDays, avgStartup };
 }
@@ -6024,7 +6137,7 @@ function rangeWindow(store2, range) {
   }
   const [y1, m1, d1] = range.from.split("-").map(Number);
   const [y2, m2, d2] = range.to.split("-").map(Number);
-  const spanDays = Math.max(1, Math.round((new Date(y2, m2 - 1, d2).getTime() - new Date(y1, m1 - 1, d1).getTime()) / DAY_MS2) + 1);
+  const spanDays = Math.max(1, Math.round((new Date(y2, m2 - 1, d2).getTime() - new Date(y1, m1 - 1, d1).getTime()) / DAY_MS3) + 1);
   const avgStartup = mains.length ? mains.reduce((n, s) => n + startupTokens(s), 0) / mains.length : 0;
   return { mains, subs, spanDays, avgStartup };
 }
@@ -6059,16 +6172,16 @@ function publicSaving(s) {
   const { total: _t, ...rest } = s;
   return rest;
 }
-var DAY_MS2, PROJECTION_DAYS, daysBetween, bump, first, indexMemo, skillLastUse, startupTokens;
+var DAY_MS3, PROJECTION_DAYS, daysBetween, bump, first, indexMemo, skillLastUse, startupTokens;
 var init_recommend = __esm({
   "server/recommend.ts"() {
     "use strict";
     init_config();
     init_mcp_config();
     init_util();
-    DAY_MS2 = 864e5;
+    DAY_MS3 = 864e5;
     PROJECTION_DAYS = 30;
-    daysBetween = (from, to) => Math.max(0, Math.floor((to - from) / DAY_MS2));
+    daysBetween = (from, to) => Math.max(0, Math.floor((to - from) / DAY_MS3));
     bump = (m, k, ts) => {
       if (ts > (m.get(k) ?? 0)) m.set(k, ts);
     };
@@ -6869,7 +6982,7 @@ function measure(files, metric, targets, w) {
 }
 function appliedResults(store2, applied, now = Date.now()) {
   if (!applied.length) return [];
-  const earliest = Math.min(...applied.map((a) => a.at)) - BEFORE_DAYS * DAY_MS3;
+  const earliest = Math.min(...applied.map((a) => a.at)) - BEFORE_DAYS * DAY_MS4;
   const files = [];
   const automated = /* @__PURE__ */ new Set();
   for (const s of store2.files.values()) {
@@ -6886,8 +6999,8 @@ function appliedResults(store2, applied, now = Date.now()) {
     const daily = PER_DAY.has(metric);
     const start = new Date(r.at);
     const midnight = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-    const before = measure(mine, metric, targets, { from: r.at - BEFORE_DAYS * DAY_MS3, to: daily ? midnight - 1 : r.at });
-    const after = measure(mine, metric, targets, { from: daily ? midnight + DAY_MS3 + 72e5 : r.at, to: now + 1 });
+    const before = measure(mine, metric, targets, { from: r.at - BEFORE_DAYS * DAY_MS4, to: daily ? midnight - 1 : r.at });
+    const after = measure(mine, metric, targets, { from: daily ? midnight + DAY_MS4 + 72e5 : r.at, to: now + 1 });
     const need = daily ? NEED.days : NEED.sessions;
     const out = { ...base, before: before.value, after: after.value, have: after.have, need };
     if (before.value === null || !before.have) return { ...out, status: "unmeasured" };
@@ -6896,14 +7009,14 @@ function appliedResults(store2, applied, now = Date.now()) {
     return { ...out, status: Math.abs(change) < (metric === "startup" || metric === "subStartup" ? SAME.steady : SAME.noisy) ? "same" : change < 0 ? "better" : "worse" };
   });
 }
-var DAY_MS3, BEFORE_DAYS, NEED, SAME, RULES, PER_DAY, metricOf, startup, matches;
+var DAY_MS4, BEFORE_DAYS, NEED, SAME, RULES, PER_DAY, metricOf, startup, matches;
 var init_applied = __esm({
   "server/applied.ts"() {
     "use strict";
     init_automation();
     init_recommend_agents();
     init_util();
-    DAY_MS3 = 864e5;
+    DAY_MS4 = 864e5;
     BEFORE_DAYS = 14;
     NEED = { sessions: 5, days: 3 };
     SAME = { steady: 0.05, noisy: 0.2 };
@@ -7636,7 +7749,7 @@ function mcpRecommendations(store2, range, lang, env2, covered) {
     for (const k of Object.keys(s.mcpIssues ?? {})) disp.set(mcpKey(k), k);
     for (const b of Object.values(s.days)) for (const k of Object.keys(b.mcpServers)) disp.set(mcpKey(k), k);
   }
-  const from = env2.now - PROJECTION_DAYS * DAY_MS2;
+  const from = env2.now - PROJECTION_DAYS * DAY_MS3;
   const recent2 = [...store2.files.values()].filter((s) => s.firstTs >= from && s.firstTs <= env2.now);
   const cwdsOf = /* @__PURE__ */ new Map();
   for (const s of recent2) {
@@ -7835,7 +7948,7 @@ function mcpRecommendations(store2, range, lang, env2, covered) {
         heavy.set(m.server, a);
       }
     }
-    const rangeDays4 = Math.max(1, Math.round(((/* @__PURE__ */ new Date(`${range.to}T00:00:00`)).getTime() - (/* @__PURE__ */ new Date(`${range.from}T00:00:00`)).getTime()) / DAY_MS2) + 1);
+    const rangeDays4 = Math.max(1, Math.round(((/* @__PURE__ */ new Date(`${range.to}T00:00:00`)).getTime() - (/* @__PURE__ */ new Date(`${range.from}T00:00:00`)).getTime()) / DAY_MS3) + 1);
     for (const [key, a] of [...heavy.entries()].sort((x, y) => y[1].sum - x[1].sum).slice(0, HEAVY_MAX)) {
       const label = labelOf2(key, disp.get(key));
       const tools = [...a.tools.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
@@ -9531,6 +9644,26 @@ var init_store = __esm({
       isMissing(file) {
         return this.missing.has(file);
       }
+      /** Drops archived summaries for good, from memory and the database. A transcript still on disk is never dropped: it
+       *  would come back with the next scan. */
+      forget(paths) {
+        const gone = paths.filter((p) => this.missing.has(p));
+        if (!gone.length) return 0;
+        this.db?.deleteSummaries(gone);
+        for (const p of gone) {
+          const s = this.files.get(p);
+          this.files.delete(p);
+          this.missing.delete(p);
+          this.dirtyPaths.delete(p);
+          const set = s && this.bySession.get(s.sessionId);
+          if (set) {
+            set.delete(p);
+            if (!set.size) this.bySession.delete(s.sessionId);
+          }
+        }
+        this.version++;
+        return gone.length;
+      }
       /** Kept for API compatibility: removal now archives instead of dropping. */
       remove(file) {
         this.markMissing(file);
@@ -10715,6 +10848,7 @@ var init_replay2 = __esm({
 });
 
 // server/search.ts
+import fs18 from "node:fs";
 import path19 from "node:path";
 import { Worker as Worker2 } from "node:worker_threads";
 function card(store2, m, lastTs) {
@@ -10830,6 +10964,27 @@ var init_search = __esm({
         if (!this.store.scanDone) out.indexing = { done: 0, total: 0 };
         else if (this.syncing && p && p.total > 20) out.indexing = p;
         return out;
+      }
+      /** Bytes of the index on disk. */
+      bytes() {
+        return ["", "-wal", "-shm"].reduce((n, x) => {
+          try {
+            return n + fs18.statSync(this.file + x).size;
+          } catch {
+            return n;
+          }
+        }, 0);
+      }
+      /** Deletes the index; the next search builds it again. */
+      async clear() {
+        const w = this.worker;
+        this.worker = null;
+        this.syncing = false;
+        this.syncedVersion = -1;
+        for (const c of this.calls.values()) c.reject(new Error("the search index was deleted"));
+        this.calls.clear();
+        await w?.terminate();
+        for (const x of ["", "-wal", "-shm"]) fs18.rmSync(this.file + x, { force: true });
       }
       stop() {
         if (this.idle) clearTimeout(this.idle);
@@ -11183,8 +11338,30 @@ function createHandler(d) {
         if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(start) || start <= 0 || !pids.length) return json(c.res, 400, { error: c.err.badProc });
         ok(c, await d.procs.stopGroup(pid, start, pids));
       }
+    },
+    {
+      // Deletes Clorbit's own data the user confirmed in the UI (never anything of Claude Code's).
+      method: "POST",
+      path: "/api/storage/clean",
+      guard: "local-json",
+      run: async (c) => {
+        let body;
+        try {
+          body = JSON.parse(await readBody(c.req, 4e3));
+        } catch {
+          return json(c.res, 400, { error: c.err.badJson });
+        }
+        const a = storageAction(body);
+        if (!a) return json(c.res, 400, { error: c.err.badJson });
+        ok(c, await d.storage.clean(a));
+      }
     }
   ];
+  const storageAction = (b) => {
+    if (b?.action === "events" || b?.action === "search") return { action: b.action };
+    if (b?.action !== "history" || !Number.isInteger(b.sessions) || b.sessions < 1) return null;
+    return HISTORY_MONTHS.some((m) => monthsAgo(m, Date.now()) === b.before) ? { action: "history", before: b.before, sessions: b.sessions } : null;
+  };
   const reads = [
     { path: "/api/health", run: (c) => ok(c, { app: "clorbit", version: VERSION, pid: process.pid, port: PORT, dataDir: DATA_DIR, uptimeMs: Date.now() - d.startedAt }) },
     { path: "/api/live", run: (c) => ok(c, live2.snapshot(c.lang)) },
@@ -11265,6 +11442,7 @@ function createHandler(d) {
     { path: "/api/search", run: (c) => ok(c, searchMeta(store2, searchQuery(c.q))) },
     { path: "/api/search/text", run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
     { path: "/api/since", run: (c) => ok(c, sinceReport(store2, live2.snapshot(c.lang), Number(c.q.get("ts")) || Date.now(), (id, main) => live2.kindOf(id, main).kind)) },
+    { path: "/api/storage", run: (c) => ok(c, d.storage.report()) },
     { path: "/api/procs", run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: "/api/limits/history", run: (c) => {
       const r = parseTsRange(c.q);
@@ -11386,9 +11564,138 @@ var init_settings2 = __esm({
   }
 });
 
+// server/storage.ts
+import fs19 from "node:fs";
+var DAY_MS5, MB, STATE_TTL_MS, WARN_MB, ROW_OVERHEAD, TOOL_EVENTS2, Storage;
+var init_storage = __esm({
+  "server/storage.ts"() {
+    "use strict";
+    init_settings();
+    init_config();
+    DAY_MS5 = 864e5;
+    MB = 1024 * 1024;
+    STATE_TTL_MS = 6e4;
+    WARN_MB = Number(env("STORAGE_WARN_MB")) || STORAGE_WARN_MB;
+    ROW_OVERHEAD = 230;
+    TOOL_EVENTS2 = "('PreToolUse', 'PostToolUse', 'PostToolUseFailure')";
+    Storage = class {
+      constructor(d) {
+        this.d = d;
+      }
+      d;
+      /** No warning before the first cleanup of this run: it may be all that is needed. */
+      retained = false;
+      state = null;
+      timer = null;
+      first = null;
+      /** Retention: a minute after the start (which has better things to do), then daily. */
+      start() {
+        const run = () => void this.retain();
+        this.first = setTimeout(run, 6e4);
+        this.timer = setInterval(run, DAY_MS5);
+        this.first.unref();
+        this.timer.unref();
+      }
+      stop() {
+        if (this.first) clearTimeout(this.first);
+        if (this.timer) clearInterval(this.timer);
+      }
+      async retain(now = Date.now()) {
+        const n = await this.d.hookLog.clean(this.d.settings.get().storage.toolDays, now);
+        await this.reclaim();
+        this.retained = true;
+        if (n) console.log(`[clorbit] removed ${n} old hook events`);
+        return n;
+      }
+      async reclaim() {
+        try {
+          await this.d.db?.reclaim(() => {
+            const s = fs19.statfsSync(this.d.dir);
+            return s.bavail * s.bsize;
+          });
+        } catch (e) {
+          console.error("[clorbit] could not shrink the database:", e.message);
+        }
+        this.state = null;
+      }
+      bytes() {
+        return (this.d.db?.diskBytes() ?? 0) + this.d.search.bytes();
+      }
+      /** For every live snapshot: cheap, and looked up once a minute. */
+      current(now = Date.now()) {
+        const snoozed = this.d.settings.get().storage.snoozedMb;
+        if (!this.state || now - this.state.at > STATE_TTL_MS) this.state = { at: now, v: { bytes: this.bytes(), warn: false } };
+        const mb = this.state.v.bytes / MB;
+        return { bytes: this.state.v.bytes, warn: this.retained && mb >= WARN_MB && (!snoozed || mb >= snoozed + STORAGE_RESNOOZE_MB) };
+      }
+      /** Archived sessions whose every file was last active before `before`. */
+      oldSessions(before) {
+        const { store: store2 } = this.d;
+        const paths = [];
+        let sessions2 = 0;
+        for (const set of store2.bySession.values()) {
+          const files = [...set];
+          if (!files.length || !files.every((p) => store2.isMissing(p) && (store2.files.get(p)?.lastTs ?? Infinity) < before)) continue;
+          paths.push(...files);
+          sessions2++;
+        }
+        return { paths, sessions: sessions2 };
+      }
+      report(now = Date.now()) {
+        const { db: db2, store: store2, search, settings: settings2 } = this.d;
+        const one = (sql, ...a) => db2.stmt(sql).get(...a);
+        let oldest = 0;
+        for (const f of store2.files.values()) if (f.firstTs && (!oldest || f.firstTs < oldest)) oldest = f.firstTs;
+        const out = {
+          bytes: this.bytes(),
+          warnBytes: WARN_MB * MB,
+          toolDays: settings2.get().storage.toolDays,
+          events: { bytes: 0, rows: 0 },
+          history: { bytes: 0, sessions: store2.bySession.size, from: oldest || null },
+          search: { bytes: search.bytes() },
+          tools: [],
+          older: []
+        };
+        if (!db2) return out;
+        this.d.hookLog.flush();
+        const avg = (one("SELECT AVG(length(payload_json)) AS n FROM (SELECT payload_json FROM hook_events ORDER BY id DESC LIMIT 500)").n ?? 0) + ROW_OVERHEAD;
+        const rows = one("SELECT COUNT(*) AS n FROM hook_events").n ?? 0;
+        out.events = { rows, bytes: Math.round(rows * avg) };
+        for (const days of TOOL_DAYS) {
+          const n = one(`SELECT COUNT(*) AS n FROM hook_events WHERE ts < ? AND event IN ${TOOL_EVENTS2}`, now - days * DAY_MS5).n ?? 0;
+          out.tools.push({ days, frees: Math.round(n * avg) });
+        }
+        const size = new Map(db2.stmt("SELECT path, length(summary_json) AS n FROM file_summaries").all().map((r) => [r.path, r.n]));
+        out.history.bytes = [...size.values()].reduce((a, b) => a + b, 0);
+        for (const months of HISTORY_MONTHS) {
+          const before = monthsAgo(months, now);
+          const { paths, sessions: sessions2 } = this.oldSessions(before);
+          out.older.push({ months, before, sessions: sessions2, frees: paths.reduce((a, p) => a + (size.get(p) ?? 0), 0) });
+        }
+        return out;
+      }
+      /** A confirmed cleanup. For history the client sends what it showed: if that has changed, nothing is deleted. */
+      async clean(a, now = Date.now()) {
+        const before = this.bytes();
+        let removed = 0;
+        if (a.action === "events") removed = await this.d.hookLog.clean(this.d.settings.get().storage.toolDays, now);
+        else if (a.action === "search") await this.d.search.clear();
+        else {
+          const old = this.oldSessions(a.before);
+          if (old.sessions !== a.sessions) return { ok: false, removed: 0, freed: 0, error: "changed" };
+          this.d.store.forget(old.paths);
+          removed = old.sessions;
+        }
+        await this.reclaim();
+        return { ok: true, removed, freed: Math.max(0, before - this.bytes()) };
+      }
+    };
+  }
+});
+
 // server/terminal.ts
 import { execFile as execFile4, execFileSync } from "node:child_process";
-import fs18 from "node:fs";
+import fs20 from "node:fs";
 import path20 from "node:path";
 function parsePsEnv(out) {
   const env2 = {};
@@ -11556,7 +11863,7 @@ function findBin(name, extra = []) {
   const dirs = [...(process.env.PATH ?? "").split(path20.delimiter), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
   for (const f of [...extra, ...dirs.filter(Boolean).map((d) => path20.join(d, name))]) {
     try {
-      fs18.accessSync(f, fs18.constants.X_OK);
+      fs20.accessSync(f, fs20.constants.X_OK);
       return f;
     } catch {
     }
@@ -11568,7 +11875,7 @@ function systemReader(platform = process.platform) {
     env(pid) {
       if (platform === "linux") {
         try {
-          return parseProcEnviron(fs18.readFileSync(`/proc/${pid}/environ`, "utf8"));
+          return parseProcEnviron(fs20.readFileSync(`/proc/${pid}/environ`, "utf8"));
         } catch {
           return {};
         }
@@ -11738,7 +12045,7 @@ var init_terminal = __esm({
 
 // server/index.ts
 var index_exports = {};
-import fs19 from "node:fs";
+import fs21 from "node:fs";
 import http from "node:http";
 import os7 from "node:os";
 import path21 from "node:path";
@@ -11769,7 +12076,7 @@ function dbHealth() {
     lastFlush: { at: store.persist.lastFlushAt, ms: store.persist.lastFlushMs, rows: store.persist.lastFlushRows, count: store.persist.flushes }
   };
 }
-var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, projectsCache, procs, systemNotifier, textSearch, clients, recent, broadcast, server, PID_FILE, ownsPidFile, shutdown;
+var t0, migratedFrom, db, store, hooks, hookLog, limitsLog, live, forecaster, settings, terminals, termKey, projectsCache, procs, systemNotifier, textSearch, storage, clients, recent, broadcast, server, PID_FILE, ownsPidFile, shutdown;
 var init_index = __esm({
   "server/index.ts"() {
     "use strict";
@@ -11789,6 +12096,7 @@ var init_index = __esm({
     init_routes();
     init_search();
     init_settings2();
+    init_storage();
     init_store();
     init_terminal();
     init_titles();
@@ -11837,6 +12145,8 @@ var init_index = __esm({
     live.procsCount = () => procs.counts();
     systemNotifier = new SystemNotifier();
     textSearch = new TextSearch(store);
+    storage = new Storage({ db, store, hookLog, settings, search: textSearch, dir: DATA_DIR });
+    live.storageState = () => storage.current();
     new ServerNotifications(() => settings.get(), systemNotifier).attach(live);
     clients = /* @__PURE__ */ new Map();
     recent = new RecentEvents();
@@ -11866,6 +12176,7 @@ var init_index = __esm({
       procs,
       systemNotifier,
       textSearch,
+      storage,
       recent,
       clients,
       about,
@@ -11875,7 +12186,7 @@ var init_index = __esm({
     PID_FILE = env("PID_FILE");
     ownsPidFile = () => {
       try {
-        return PID_FILE && JSON.parse(fs19.readFileSync(PID_FILE, "utf8")).pid === process.pid;
+        return PID_FILE && JSON.parse(fs21.readFileSync(PID_FILE, "utf8")).pid === process.pid;
       } catch {
         return false;
       }
@@ -11888,20 +12199,20 @@ var init_index = __esm({
     server.listen(PORT, HOST, () => {
       if (PID_FILE) {
         try {
-          fs19.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+          fs21.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, version: VERSION, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
         } catch (e) {
           console.error(`[clorbit] could not write ${PID_FILE}:`, e.message);
         }
       }
       const lock = env("START_LOCK");
       if (lock) try {
-        fs19.rmSync(lock, { force: true });
+        fs21.rmSync(lock, { force: true });
       } catch {
       }
       console.log(`[clorbit] v${VERSION} http://${HOST}:${PORT} ready in ${Date.now() - t0} ms; ${store.files.size} files in the database, ${store.missing.size} archived (loaded in ${store.stats.loadMs} ms)`);
       live.start();
       procs.start();
-      hookLog.start();
+      storage.start();
       limitsLog.start();
       store.coldScan().then(() => {
         const st = store.stats;
@@ -11912,6 +12223,7 @@ var init_index = __esm({
       live.stop();
       procs.stop();
       limitsLog.stop();
+      storage.stop();
       try {
         hookLog.stop();
         store.saveNow();
@@ -11920,7 +12232,7 @@ var init_index = __esm({
       }
       for (const c of clients.keys()) c.end();
       if (ownsPidFile()) try {
-        fs19.unlinkSync(PID_FILE);
+        fs21.unlinkSync(PID_FILE);
       } catch {
       }
       server.close();
@@ -11932,7 +12244,7 @@ var init_index = __esm({
 });
 
 // server/search-index.ts
-import fs20 from "node:fs";
+import fs22 from "node:fs";
 function cleanText(s) {
   return s.replace(/<(system-reminder|local-command-[\w-]+|command-message|task-notification)>[\s\S]*?<\/\1>/g, " ").replace(/<\/?command-(?:name|args)>/g, " ").replace(/[\u0000-\u0008]/g, "").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT2);
 }
@@ -11980,7 +12292,7 @@ var init_search_index = __esm({
         const { DatabaseSync } = loadSqlite();
         this.db = new DatabaseSync(file);
         if (file !== ":memory:") try {
-          fs20.chmodSync(file, 384);
+          fs22.chmodSync(file, 384);
         } catch {
         }
         this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");

@@ -65,11 +65,15 @@ The cold scan runs on a pool of worker threads (`server/scan-worker.ts`), freshe
 `server/db.ts` wraps one SQLite file (`node:sqlite`, WAL mode) with versioned, append-only migrations:
 
 - **`file_summaries`** — one row per transcript: path, session/agent ids, size, mtime, byte offset, the summary as JSON, and `missing_since`. On start, all summaries from `MIN_SUMMARY_VERSION` to the current `SUMMARY_VERSION` are loaded into memory; older-version rows whose transcript is still on disk are re-parsed by the next scan, archived ones keep their old summary (so fields added since `MIN_SUMMARY_VERSION` are optional) (a warm start takes tens of milliseconds); only files whose size or mtime changed are re-read, from their stored offset.
-- **`hook_events`** — trimmed hook payloads (top-level scalars, a shallow `tool_input` with short strings, only the size of `tool_response`; at most 4 KB), pruned after **90 days**.
+- **`hook_events`** — one row per hook event with the fields that are read back (`trimHookPayload`). Retention (`HookLog.clean`, a minute after the start and then daily, 2000 rows per step): tool events after `Settings.storage.toolDays` (14), everything after 90 days. The tool events that closed a wait or answered a permission prompt are kept with the rest, so `deriveWaits` and `approvals` give the same result before and after. Payloads from before 0.13 are cut down once (`meta.hooks_slim`).
 - **`limits`** — a row whenever the captured subscription percentages or reset times change (polled every 30 s).
 - **`settings`** (schema v2) — `key`, `value_json`, `updated_at`; one row (`app`) holds the whole `Settings` document. It is always read through `normalizeSettings` (`shared/settings.ts`), so unknown keys are dropped and values clamped, and a corrupt row falls back to the defaults.
 
 Writes are batched and flushed in the background; `GET /api/debug/db` shows row counts, file sizes and flush stats.
+
+### Disk space
+
+`server/storage.ts` measures (`GET /api/storage`; part sizes are estimates, hook events from a sample of 500 rows) and cleans (`POST /api/storage/clean`). Only the retention of hook events runs by itself. Deleting history takes the cutoff and the number of sessions the user saw: if they no longer match, nothing is deleted; only sessions whose every transcript is gone from disk qualify (`Store.forget`), others would come back with the next scan. `ClorbitDb.reclaim` returns the space: databases created before 0.13 are rewritten once with `auto_vacuum = INCREMENTAL` (skipped without room for a copy), later runs release free pages in steps. `LiveSnapshot.storage.warn` (from 500 MB, `CLORBIT_STORAGE_WARN_MB` for tests; never before the first retention of a run) drives the card and the `storage_large` notification.
 
 ### Archiving
 

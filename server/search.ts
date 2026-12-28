@@ -1,6 +1,7 @@
 // GET /api/search and /api/search/text. Titles, projects and skills are matched in memory; the text of conversations by
 // a worker that starts with the first search and stops when nobody has searched for a while, so an idle Clorbit
 // pays nothing for it.
+import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { SearchHit, SearchReport, SearchSession, SearchTextReport } from '../shared/api.ts';
@@ -118,6 +119,23 @@ export class TextSearch {
     if (!this.store.scanDone) out.indexing = { done: 0, total: 0 };
     else if (this.syncing && p && p.total > 20) out.indexing = p;
     return out;
+  }
+
+  /** Bytes of the index on disk. */
+  bytes(): number {
+    return ['', '-wal', '-shm'].reduce((n, x) => { try { return n + fs.statSync(this.file + x).size; } catch { return n; } }, 0);
+  }
+
+  /** Deletes the index; the next search builds it again. */
+  async clear(): Promise<void> {
+    const w = this.worker;
+    this.worker = null;
+    this.syncing = false;
+    this.syncedVersion = -1;
+    for (const c of this.calls.values()) c.reject(new Error('the search index was deleted'));
+    this.calls.clear();
+    await w?.terminate();
+    for (const x of ['', '-wal', '-shm']) fs.rmSync(this.file + x, { force: true });
   }
 
   stop() {

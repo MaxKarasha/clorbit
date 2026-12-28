@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Limits, LimitsForecast, LiveSession, LiveSnapshot, Plan, ProcsCount, SessionCache, SessionKind, SessionLimitHit, SessionStatus, TerminalInfo, Tokens } from '../shared/api.ts';
+import type { Limits, LimitsForecast, LiveSession, LiveSnapshot, Plan, ProcsCount, SessionCache, SessionKind, SessionLimitHit, SessionStatus, StorageState, TerminalInfo, Tokens } from '../shared/api.ts';
 import { sessionKind } from '../shared/automation';
 import { LEGACY_STATUSLINE_FILE, PROJECTS_DIR, SESSIONS_DIR, STATUSLINE_FILE, hookPluginEnabled } from './config';
 import type { Hooks } from './hooks';
@@ -167,6 +167,8 @@ export class Live extends EventEmitter {
   terminalOf: ((pid: PidInfo) => TerminalInfo | null) | null = null;
   /** Counters of processes started by sessions (server/procs.ts), for the Processes tab. */
   procsCount: (() => ProcsCount | null) | null = null;
+  /** The size of Clorbit's own data (server/storage.ts). */
+  storageState: (() => StorageState) | null = null;
   private statusMem = new Map<string, { status: SessionStatus; since: number; reason: Reason | null }>();
   private finishedMem = new Map<string, Set<string>>();
   private cache: { at: number; v: LiveSnapshot; reasons: Map<string, Reason | null> } | null = null;
@@ -547,6 +549,7 @@ export class Live extends EventEmitter {
       hooksInstalled: hookPluginEnabled() || this.hooks.installed,
       statuslineCapture: lim.capture,
       cowork: coworkSeen || this.hasCowork(),
+      storage: this.storageState ? this.storageState() : null,
       procs: this.procsCount ? this.procsCount() : null,
       skillDuplicates: skillDuplicatesOf(listings),
       scan: { done: this.store.scanDone, filesTotal: this.store.stats.filesTotal, filesDone: this.store.stats.filesDone },

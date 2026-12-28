@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { overview, sessions } from '../analytics';
 import { ClorbitDb, SCHEMA_VERSION } from '../db';
-import { deriveWaits, HookLog, MAX_PAYLOAD_BYTES, trimHookPayload, type WaitEvent } from '../hook-log';
+import { deriveWaits, HookLog, MAX_FIELD, trimHookPayload, type WaitEvent } from '../hook-log';
 import { insights } from '../insights';
 import { LimitsLog, parseTsRange } from '../limits-log';
 import { scanText } from '../scanner';
@@ -123,20 +123,17 @@ describe('archived transcripts', () => {
 });
 
 describe('hook events', () => {
-  it('trims payloads to at most 4 KB and drops tool bodies', () => {
+  it('keeps only the fields that are read back, cut short', () => {
     const body = {
       hook_event_name: 'PostToolUse', session_id: 's', tool_name: 'Read',
       tool_input: { file_path: '/a.ts', content: 'x'.repeat(50_000), nested: { deep: 1 } },
       tool_response: { file: { content: 'y'.repeat(200_000) } },
-      cwd: '/tmp/' + 'z'.repeat(10_000),
+      cwd: '/tmp/' + 'z'.repeat(10_000), transcript_path: '/x', permission_mode: 'default', tool_use_id: 't1',
     };
-    const s = trimHookPayload(body);
-    expect(Buffer.byteLength(s)).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
-    const j = JSON.parse(s);
-    expect(j.tool_response).toBeUndefined();
-    expect(j.tool_response_chars).toBeGreaterThan(200_000);
-    expect(j.tool_input.file_path).toBe('/a.ts');
-    expect(j.tool_input.nested).toBe('[object]');
+    const j = JSON.parse(trimHookPayload(body));
+    expect(Object.keys(j).sort()).toEqual(['cwd', 'tool_input', 'tool_use_id']);
+    expect(j.tool_input).toEqual({ file_path: '/a.ts' });
+    expect(j.cwd.length).toBe(MAX_FIELD + 1);
   });
 
   it('derives wait intervals from notifications and permission requests', () => {
@@ -172,7 +169,7 @@ describe('hook events', () => {
     expect(w[0].end - w[0].start).toBe(3_600_000);
   });
 
-  it('stores events, prunes after 90 days and feeds the wait insight', () => {
+  it('stores events, prunes after 90 days and feeds the wait insight', async () => {
     const db = ClorbitDb.open(dbPath());
     const log = new HookLog(db);
     const now = new Date(2026, 10, 10, 12).getTime();
@@ -181,7 +178,7 @@ describe('hook events', () => {
     log.record({ hook_event_name: 'PostToolUse', session_id: 'S', tool_name: 'Bash', tool_response: { stdout: 'ok' } }, now + 5 * 60_000);
     log.flush();
     expect(db.stats().rows.hookEvents).toBe(3);
-    expect(log.prune(now)).toBe(1);
+    expect(await log.clean(14, now)).toBe(1);
     const row = db.db.prepare("SELECT tool, event FROM hook_events WHERE event = 'PermissionRequest'").get() as { tool: string };
     expect(row.tool).toBe('Bash');
 

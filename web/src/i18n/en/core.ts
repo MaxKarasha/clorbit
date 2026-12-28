@@ -36,4 +36,7 @@ export default {
   'demo.text': 'Invented sessions and numbers, not yours.',
   'demo.exit': 'Show my data',
   'demo.chip': 'demo',
+  'fmt.kb': '{n} KB',
+  'fmt.mb': '{n} MB',
+  'fmt.gb': '{n} GB',
 } satisfies Record<string, string>;

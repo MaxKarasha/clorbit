@@ -115,6 +115,7 @@ The round profile button at the right end of the top bar (on the galaxy and on e
   | Limit runs out early | The forecast says the 5-hour window runs out more than 20 min before its reset (once per window, medium confidence or better). On by default: sound + card. |
   | Hit a limit | A session's request was refused by a subscription limit (Claude Code's "You've hit your … limit"). Once per hit; the cut-short turn is not reported as "Answer ready". On by default: sound + browser + card. |
   | Cache expiring | An idle or waiting session's 1-hour prompt cache expires in 5 minutes and it holds 50K+ tokens of context: answer now, or the next turn writes the whole context again. On by default: card + browser when the tab is hidden. |
+  | Clorbit's data is large | Clorbit's own data on disk passed 500 MB (see [Storage](#storage)). The card stays until space is freed or you put it off. On by default: card + browser when the tab is hidden. |
   | Duplicate skill | A new session's skill listing has the same skill name more than once — usually a plugin you just installed next to a skill of your own, or two plugins with one name. Both descriptions load into every session, and the model may pick the wrong one. Read from the listing Claude Code wrote at the start of each session (no extra hook, nothing is checked at install time); names that were already duplicated when Clorbit started are not reported again — the Skills recommendations list them. Clicking it opens Skills → Tokens. On by default: card only. |
 
   Channels: **Sound**, **Browser** notification (asks for permission; can be limited to "only when the Clorbit tab is hidden"), **In-app** card in the corner (click it to fly to the session; "waiting" cards stay until the session moves on; "Mute 1 h" is one click away), and **System** — shown by the Clorbit server itself, so it works even with the tab closed (macOS: `osascript`, Linux: `notify-send` if installed). When System is on for an event, its browser notification is skipped. Defaults: waiting → sound + browser + card; answer ready → sound + card + browser while the tab is hidden; subagent finished → a soft sound; limit runs out early → sound + card; everything else off.
@@ -161,7 +162,7 @@ Inside Claude Code:
 
 - **Autostart.** When a session starts, the plugin starts the server in the background if it is not already running. The hook is asynchronous and silent: it prints nothing into your session and does not delay it. Set `CLORBIT_AUTOSTART=0` (for example in the `env` block of `~/.claude/settings.json`) to turn it off.
 - **Exact live status.** The plugin streams session and agent events (prompts, tool calls, permission requests, subagent starts and stops) to the local server, so "working", "waiting for you" and wait times are exact instead of inferred from transcripts.
-- **Nothing to manage.** The event hooks are asynchronous too (`async: true`): Claude Code never waits for them. If Clorbit is not running, `curl` gets "connection refused" within milliseconds and exits silently. Payloads are trimmed before they are stored (no tool input/output bodies, at most 4 KB per event) and kept for 90 days.
+- **Nothing to manage.** The event hooks are asynchronous too (`async: true`): Claude Code never waits for them. If Clorbit is not running, `curl` gets "connection refused" within milliseconds and exits silently. Only the few fields Clorbit reads back are stored (the call's id, its command, path or URL cut to 200 characters, the folder, a notification's text). Tool events are kept for 14 days, the rest for 90; see [Storage](#storage).
 
 Everything the plugin runs ships prebuilt inside it (`plugin/app`): a single-file server and the web app, Node built-ins only, no `npm install` step.
 
@@ -187,6 +188,16 @@ claude plugin update clorbit@clorbit
 ```
 
 Then start a new Claude Code session, or run `/clorbit start`: the new version replaces the running server by itself. Sessions that are already open keep the old hooks until they are restarted. Your data in `~/.clorbit` is kept.
+
+### Storage
+
+Clorbit's own data is in `~/.clorbit`. **Settings → Storage** shows what it takes:
+
+- **Tool events** of the hooks are nearly all of the volume. They are deleted after 14 days (7, 30 or 90 if you choose so), daily and in small steps. What tells how long agents waited for you stays for 90 days.
+- **Session history** — the summaries all analytics is made of — is small and never deleted by itself. To cut it, choose a period (3 or 6 months, 1 or 2 years): Clorbit shows how many sessions would go and asks before it deletes them. Sessions whose transcripts Claude Code still keeps are left alone.
+- **The search index** can be deleted at any time; the next search builds it again.
+
+When all of it passes 500 MB, a red card says so and lists what can be freed. Nothing is deleted from the card; **Later** puts it off until another 100 MB have been added. Claude Code's own files are never deleted.
 
 ### Uninstall
 

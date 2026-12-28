@@ -38,4 +38,7 @@ export default {
   'demo.text': 'Вигадані сесії й числа, не твої.',
   'demo.exit': 'Показати мої дані',
   'demo.chip': 'демо',
+  'fmt.kb': '{n} КБ',
+  'fmt.mb': '{n} МБ',
+  'fmt.gb': '{n} ГБ',
 } satisfies Record<keyof typeof en, string>;

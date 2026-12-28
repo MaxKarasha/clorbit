@@ -50,6 +50,8 @@ export const THEMES: Record<SoundTheme, Record<NotifyEventType, Voice[]>> = {
     limit_hit: [bell(N.C5, 0, 0.32, 0.6), bell(N.C5, 0.16, 0.3, 0.6), bell(N.F4, 0.34, 0.3, 1.2)],
     // A single soft chime, like a kitchen timer far away.
     cache_expiring: [bell(N.E6, 0, 0.16, 0.9, SOFT_BELL)],
+    // Heavy and low, twice: something of Clorbit's own needs a decision.
+    storage_large: [bell(N.F4, 0, 0.3, 0.8), bell(N.F4, 0.24, 0.3, 1.2)],
     // The same soft note twice: one thing, listed twice.
     skill_duplicate: [bell(N.C6, 0, 0.14, 0.7, SOFT_BELL), bell(N.C6, 0.14, 0.12, 0.8, SOFT_BELL)],
   },
@@ -64,6 +66,7 @@ export const THEMES: Record<SoundTheme, Record<NotifyEventType, Voice[]>> = {
     limit_forecast: [tick(1180, 0, 0.26), tick(880, 0.16, 0.26, 0.09)],
     limit_hit: [tick(620, 0, 0.36, 0.09), tick(620, 0.12, 0.36, 0.09), tick(440, 0.26, 0.34, 0.12)],
     cache_expiring: [tick(2000, 0, 0.2, 0.05)],
+    storage_large: [tick(520, 0, 0.34, 0.1), tick(520, 0.18, 0.34, 0.1)],
     skill_duplicate: [tick(1500, 0, 0.18, 0.05), tick(1500, 0.1, 0.18, 0.05)],
   },
   retro: {
@@ -77,6 +80,7 @@ export const THEMES: Record<SoundTheme, Record<NotifyEventType, Voice[]>> = {
     limit_forecast: [sq(N.E5, 0, 0.1, 0.13), sq(N.C5, 0.14, 0.18, 0.13)],
     limit_hit: [sq(N.C5, 0, 0.08), sq(N.C5, 0.1, 0.08), sq(N.F4, 0.2, 0.22)],
     cache_expiring: [sq(N.E6, 0, 0.06, 0.1)],
+    storage_large: [sq(N.F4, 0, 0.1, 0.16), sq(N.F4, 0.16, 0.14, 0.16)],
     skill_duplicate: [sq(N.A5, 0, 0.05, 0.1), sq(N.A5, 0.08, 0.05, 0.1)],
   },
 };

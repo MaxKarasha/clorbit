@@ -36,6 +36,16 @@ export function fmtCompact(n: number): string {
   return `${nf(2).format(n / 1e9)}B`;
 }
 
+/** Bytes on disk: 812 KB · 34 MB · 1.2 GB. */
+export function fmtBytes(n: number): string {
+  if (n < 1048576) return t('fmt.kb', { n: nf(0).format(n / 1024) });
+  if (n < 1073741824) return t('fmt.mb', { n: nf(n < 10 * 1048576 ? 1 : 0).format(n / 1048576) });
+  return t('fmt.gb', { n: nf(1).format(n / 1073741824) });
+}
+
+/** A date with its year: Dec 28, 2025. */
+export const fmtDate = (ts: number): string => new Date(ts).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+
 /** One digit after the point: 3.4 · 12. */
 export const fmtDecimal = (n: number): string => nf(n < 10 ? 1 : 0).format(n);
 

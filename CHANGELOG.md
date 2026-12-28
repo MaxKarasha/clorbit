@@ -2,6 +2,17 @@
 
 All notable changes to Clorbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Storage settings.** What Clorbit's own data takes on disk, how long tool events are kept (7, 14, 30 or 90 days), and manual cleanups with a confirmation: session history older than 3 or 6 months, 1 or 2 years, and the search index. History is never deleted by itself.
+- **A warning when the data has grown past 500 MB:** a red card that stays, with what can be freed and how much. It deletes nothing; "Later" puts it off until another 100 MB.
+
+### Changed
+
+- **The database is several times smaller.** Tool events of the hooks, nearly all of its volume, are kept for 14 days instead of 90 and store only the fields Clorbit reads; the file shrinks when data is deleted. A 535 MB database became 125 MB, with the same waiting times and permission hints. The first cleanup runs a minute after the update.
+
 ## 0.12.0
 
 ### Added

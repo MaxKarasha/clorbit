@@ -2,6 +2,7 @@
 // a process stops only when the user presses Stop and confirms it in the dialog.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProcGroup, ProcsReport, ProcState, ProcStopResult } from '@shared/api';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { t, tp, withLang, type MsgKey } from '../i18n';
 import { useApi } from '../lib/api';
 import { useDemo } from '../lib/demo';
@@ -204,40 +205,19 @@ function Row({ g, now, open, onToggle, onStop }: { g: ProcGroup; now: number; op
 }
 
 function ConfirmStop({ g, onCancel, onConfirm }: { g: ProcGroup; onCancel: () => void; onConfirm: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // Focus lands on Cancel: Enter right after the click must not stop anything.
-    cancelRef.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onCancel(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [busy, onCancel]);
   const n = g.pids.length;
   return (
-    <div className="confirm-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
-      <div className="confirm glass" role="alertdialog" aria-modal="true" aria-labelledby="procs-confirm-title" aria-describedby="procs-confirm-body">
-        <h2 id="procs-confirm-title">{t('procs.confirm.title', { label: short(g.label, 60) })}</h2>
-        <p id="procs-confirm-body">{t('procs.confirm.body', { n: tp('procs.n', n, { n }) })}</p>
-        <ul className="confirm__facts">
-          <li><span>{t('procs.col.what')}</span> {g.what}</li>
-          <li><span>{t('procs.col.where')}</span> <code>{g.where}</code></li>
-          {g.ports.length > 0 && <li><span>{t('procs.col.ports')}</span> <code>{g.ports.map((p) => `:${p}`).join(' ')}</code></li>}
-          {g.session && <li><span>{t('procs.col.session')}</span> {g.session.title ?? g.session.id.slice(0, 8)} · {t(STATE_KEY[g.state])}</li>}
-          <li><span>PID</span> <code>{g.pids.join(', ')}</code></li>
-        </ul>
-        <div className="confirm__actions">
-          <button ref={cancelRef} type="button" className="btn" onClick={onCancel} disabled={busy}>{t('procs.confirm.cancel')}</button>
-          <button
-            type="button"
-            className="btn btn--danger"
-            disabled={busy}
-            onClick={async () => { setBusy(true); await onConfirm(); }}
-          >
-            {busy ? t('procs.confirm.busy') : t('procs.confirm.ok')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmDialog
+      title={t('procs.confirm.title', { label: short(g.label, 60) })} body={t('procs.confirm.body', { n: tp('procs.n', n, { n }) })}
+      ok={t('procs.confirm.ok')} busyText={t('procs.confirm.busy')} onCancel={onCancel} onConfirm={onConfirm}
+    >
+      <ul className="confirm__facts">
+        <li><span>{t('procs.col.what')}</span> {g.what}</li>
+        <li><span>{t('procs.col.where')}</span> <code>{g.where}</code></li>
+        {g.ports.length > 0 && <li><span>{t('procs.col.ports')}</span> <code>{g.ports.map((p) => `:${p}`).join(' ')}</code></li>}
+        {g.session && <li><span>{t('procs.col.session')}</span> {g.session.title ?? g.session.id.slice(0, 8)} · {t(STATE_KEY[g.state])}</li>}
+        <li><span>PID</span> <code>{g.pids.join(', ')}</code></li>
+      </ul>
+    </ConfirmDialog>
   );
 }

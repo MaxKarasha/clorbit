@@ -30,6 +30,8 @@ export interface DetectSnapshot {
   limitsForecast?: LimitsForecast | null;
   /** Skill names listed more than once (LiveSnapshot.skillDuplicates); drives `skill_duplicate`. */
   skillDuplicates?: SkillDuplicate[];
+  /** The size of Clorbit's own data (LiveSnapshot.storage); drives `storage_large`. */
+  storage?: { bytes: number; warn: boolean } | null;
   /** While the history scan runs, duplicates found in older sessions are not news. */
   scan?: { done: boolean };
 }
@@ -62,6 +64,8 @@ export interface NotifyEvent {
   /** skill_duplicate: the skill name and its listed keys ('name' = your own, 'plugin:name'). */
   skill?: string;
   copies?: string[];
+  /** storage_large: the size on disk. */
+  bytes?: number;
 }
 
 export interface DetectResult {
@@ -137,6 +141,7 @@ type StatusEvent = Extract<ClorbitEvent, { kind: 'status' }>;
  *   (once per cache: the next API call refreshes it and re-arms);
  * - a skill name that a session's skill listing has more than once and that no earlier snapshot had (once per name;
  *   names already listed twice at the baseline or while the history scan runs are known, not news).
+ * - Clorbit's own data passing its warning size (once, until it is freed or put off).
  * A snapshot older than the latest status event of a session does not override that status.
  */
 export class NotifyDetector {
@@ -149,6 +154,7 @@ export class NotifyDetector {
   private seen = new Map<string, number>(); // dedupe keys → ts
   /** Skill names already known to be listed more than once. */
   private dupKnown = new Set<string>();
+  private storageWarned = false;
 
   /** @param includeAutomated read on every decision, so a settings change applies at once. */
   constructor(private includeAutomated: () => boolean = () => false) {}
@@ -193,6 +199,7 @@ export class NotifyDetector {
       const f = snap.limitsForecast?.fiveHour;
       if (f && forecastWarns(f)) this.forecastNotified = f.resetsAt;
       for (const d of snap.skillDuplicates ?? []) this.dupKnown.add(d.name);
+      this.storageWarned = !!snap.storage?.warn;
       this.baseline = true;
       return res;
     }
@@ -252,6 +259,10 @@ export class NotifyDetector {
       if (this.dupKnown.has(d.name)) continue;
       this.dupKnown.add(d.name);
       if (!scanning) res.events.push({ type: 'skill_duplicate', ts: now, sessionId: null, project: d.project, skill: d.name, copies: d.copies });
+    }
+    if (snap.storage) {
+      if (snap.storage.warn && !this.storageWarned) res.events.push({ type: 'storage_large', ts: now, sessionId: null, project: null, bytes: snap.storage.bytes });
+      this.storageWarned = snap.storage.warn;
     }
     this.gc(now);
     return res;

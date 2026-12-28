@@ -75,6 +75,12 @@ async function save() {
   }
 }
 
+/** Saves a pending change now, for an action on the server that depends on it. */
+export async function flushSettings(): Promise<void> {
+  window.clearTimeout(saveTimer);
+  if (!isDemo()) await save();
+}
+
 /** Loads the saved settings; retries quietly while the server is unreachable. */
 export async function loadSettings(): Promise<void> {
   window.clearTimeout(retryTimer);
@@ -163,7 +169,7 @@ let panelOpen = false;
 let opener: HTMLElement | null = null;
 let panelSection: SettingsSection | null = null;
 const panelListeners = new Set<() => void>();
-export type SettingsSection = 'notifications' | 'sounds' | 'dnd' | 'interface' | 'connection';
+export type SettingsSection = 'notifications' | 'sounds' | 'dnd' | 'interface' | 'storage' | 'connection';
 /** Opens the settings panel, optionally scrolled to one section (e.g. 'connection' from "how to connect"). */
 export function openSettings(from?: HTMLElement | null, section?: SettingsSection): void {
   opener = from ?? (document.activeElement as HTMLElement | null);
