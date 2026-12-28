@@ -1,4 +1,4 @@
-// Ukrainian strings: the "waiting for you" queue and the summary after an absence.
+// Ukrainian strings: the "waiting for you" queue and the summary after an absence; prompts for a pause.
 import type en from '../en/inbox';
 
 export default {
@@ -12,4 +12,22 @@ export default {
   'ibx.sinceTokens': '{n} токенів',
   'ibx.sinceAuto': '{count} автоматичний запуск|{count} автоматичні запуски|{count} автоматичних запусків',
   'ibx.subagents': '{n} субагент|{n} субагенти|{n} субагентів',
+  'pause.warm': 'Повернешся раніше — наступний хід прочитає контекст із кешу. Пізніше запише його заново, це приблизно в {x} разів дорожче.',
+  'pause.cold': 'Нова сесія з передачею справ обійдеться без цього перезапису, а він коштує приблизно як {x} ходів із кешем.',
+  'pause.compact': 'Копіювати /compact',
+  'pause.handoff': 'Копіювати передачу',
+  'pause.handoffTitle': 'Промпт для нової сесії: мета, твої останні запити, змінені файли й остання відповідь. Його складає Clorbit, тож стара сесія нічого не витрачає.',
+  'pause.failed': 'Не вдалося прочитати сесію',
+  'pause.compactPrompt': '/compact Збережи: мету, ухвалені рішення та їхні причини, змінені файли, що перевірено, а що ні, відкриті питання й точний наступний крок. Відкинь: вивід команд, вміст файлів і хибні шляхи.',
+  'pause.h.intro': 'Продовж роботу, розпочату в попередній сесії Claude Code. Перш ніж щось змінювати, сам перевір стан файлів, а тоді двома реченнями скажи, на чому все зупинилося і який наступний крок.',
+  'pause.h.goal': 'Мета: {title}',
+  'pause.h.folder': 'Тека: {cwd}',
+  'pause.h.branch': 'Гілка: {branch}',
+  'pause.h.prompts': 'Мої останні запити (скорочено):',
+  'pause.h.files': 'Файли, змінені в тій сесії:',
+  'pause.h.more': 'і ще {n}',
+  'pause.h.last': 'Остання відповідь:',
+  'pause.h.outro': 'Якщо бракує чогось важливого, пошукай (не читай цілком) у старому транскрипті: ~/.claude/projects/*/{id}.jsonl',
+  'ibx.cacheLeft': 'Кеш: ще {left}, контексту {tok}',
+  'ibx.cacheGone': 'Кеш скинувся: наступний хід запише {tok} заново',
 } satisfies Record<keyof typeof en, string>;

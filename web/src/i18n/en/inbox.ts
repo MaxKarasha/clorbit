@@ -1,4 +1,4 @@
-// English strings: the "waiting for you" queue and the summary after an absence.
+// English strings: the "waiting for you" queue and the summary after an absence; prompts for a pause.
 export default {
   'ibx.title': 'Waiting for you',
   'ibx.waits': 'waits {d}',
@@ -10,4 +10,22 @@ export default {
   'ibx.sinceTokens': '{n} tokens',
   'ibx.sinceAuto': '{count} automated run|{count} automated runs',
   'ibx.subagents': '{n} subagent|{n} subagents',
+  'pause.warm': 'Back before then, the next turn reads the context from the cache. After that it writes it again, about {x}× the price.',
+  'pause.cold': 'A new session with a handoff skips that rewrite, which costs about {x}× a cached turn.',
+  'pause.compact': 'Copy /compact',
+  'pause.handoff': 'Copy handoff',
+  'pause.handoffTitle': 'A prompt for a new session: the goal, your last requests, the changed files and the last answer. Put together by Clorbit, so the old session spends nothing.',
+  'pause.failed': 'Could not read the session',
+  'pause.compactPrompt': '/compact Keep: the goal, the decisions made and why, the files changed, what is verified and what is not, open questions, and the exact next step. Drop: command output, file contents and dead ends.',
+  'pause.h.intro': 'Continue work started in an earlier Claude Code session. Read the state of the files yourself before changing anything, then tell me in two sentences where things stand and what the next step is.',
+  'pause.h.goal': 'Goal: {title}',
+  'pause.h.folder': 'Folder: {cwd}',
+  'pause.h.branch': 'Branch: {branch}',
+  'pause.h.prompts': 'My last requests (cut short):',
+  'pause.h.files': 'Files changed in that session:',
+  'pause.h.more': 'and {n} more',
+  'pause.h.last': 'The last answer:',
+  'pause.h.outro': 'If something essential is missing, search (do not read whole) the old transcript: ~/.claude/projects/*/{id}.jsonl',
+  'ibx.cacheLeft': 'Cache: {left} left, {tok} of context',
+  'ibx.cacheGone': 'Cache expired: the next turn writes {tok} again',
 } satisfies Record<string, string>;

@@ -1,7 +1,8 @@
 // "Waiting for you": every session that needs an answer in one list, longest wait first, and what happened since your
 // last visit. Built from the snapshots the page already receives.
 import { useEffect, useRef } from 'react';
-import type { SinceReport } from '@shared/api';
+import type { LiveSession, SinceReport } from '@shared/api';
+import { HandoffButton, pauseMatters } from '../components/PauseHelp';
 import TerminalButton from '../components/TerminalButton';
 import { cx } from '../components/ui';
 import { t, tp } from '../i18n';
@@ -15,6 +16,13 @@ import { closeInbox, dismissFresh, openInbox, toggleInbox, useInbox } from './st
 import './inbox.css';
 
 const READY_SHOWN = 8;
+const SOON_MS = 10 * 60_000;
+
+function cacheText(s: LiveSession, now: number): string {
+  const tok = fmtTokens(s.cache!.tokens ?? 0);
+  const left = s.cache!.expiresAt - now;
+  return left > 0 ? t('ibx.cacheLeft', { left: fmtDuration(left), tok }) : t('ibx.cacheGone', { tok });
+}
 
 function useQueue(now: number): QueueItem[] {
   const snap = useInbox((s) => s.snap);
@@ -95,9 +103,10 @@ function Row({ q, now }: { q: QueueItem; now: number }) {
         <span className="ibx__top"><b>{s.project}</b><time>{q.kind === 'waiting' ? t('ibx.waits', { d: fmtDuration(Math.max(1000, now - s.statusSince)) }) : fmtAgo(s.statusSince, now)}</time></span>
         {s.title && <span className="ibx__title">{s.title}</span>}
         {q.ask && <span className={cx('ibx__ask', q.kind === 'waiting' && 'mono')}>{q.ask}</span>}
+        {pauseMatters(s) && <small className={cx('ibx__cache', s.cache!.expiresAt - now < SOON_MS && 'is-soon')}>{cacheText(s, now)}</small>}
         {(q.agent || (q.kind === 'waiting' && s.statusReason)) && <small>{s.statusReason}{q.agent ? ` · ${q.agent}` : ''}</small>}
       </button>
-      <div className="ibx__acts"><TerminalButton sessionId={s.sessionId} info={s.terminal} className="btn btn--sm" /></div>
+      <div className="ibx__acts"><TerminalButton sessionId={s.sessionId} info={s.terminal} className="btn btn--sm" />{pauseMatters(s) && <HandoffButton sessionId={s.sessionId} branch={s.gitBranch} className="btn btn--ghost btn--sm" />}</div>
     </li>
   );
 }

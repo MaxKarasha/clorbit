@@ -4,6 +4,7 @@ import { resumeCommand } from '@shared/resume';
 import { t, tp, type MsgKey } from '../i18n';
 import { useApi, useData } from '../lib/api';
 import TerminalButton from '../components/TerminalButton';
+import { HandoffButton } from '../components/PauseHelp';
 import RenameTitle from '../components/RenameTitle';
 import { alpha, branchColor, modelColor, shade, STATUS } from '../lib/colors';
 import { fmtCompact, fmtDateTime, fmtDuration, fmtInt, fmtModel, fmtPct, fmtTime, fmtTokens, sumTokens } from '../lib/format';
@@ -93,6 +94,7 @@ function Body({ d }: { d: SessionDetail }) {
           </a>
           {liveSession && <TerminalButton sessionId={s.sessionId} info={liveSession.terminal} className="btn" />}
           {!d.archived && s.project !== 'Cowork' && <ResumeButton cwd={s.cwd} id={s.sessionId} />}
+          {!d.archived && <HandoffButton sessionId={s.sessionId} branch={liveSession?.gitBranch} className="btn" />}
           <span className="mono">{fmtDateTime(s.startedAt)}</span>
           <span className="sep">·</span>
           <span>{fmtDuration(s.durationMs)}</span>

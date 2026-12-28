@@ -2864,3 +2864,8 @@
 .cmdk-btn svg { width: 15px; height: 15px; }
 .cmdk-btn kbd { font: 500 11px var(--font-mono); }
 @media (max-width: 1560px) { .cmdk-btn kbd { display: none; } }
+
+/* What a pause costs and the prompts that make coming back cheaper (galaxy panel). */
+.pause { margin: 8px 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.pause p { margin: 0 0 7px; }
+.pause__acts { display: flex; flex-wrap: wrap; gap: 6px; }

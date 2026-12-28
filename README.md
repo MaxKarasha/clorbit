@@ -67,6 +67,8 @@ It runs on your machine, reads the transcripts Claude Code already writes to `~/
 
 After half an hour without a click or a key in Clorbit, a quiet card tells you what happened **since your last visit**: the sessions that worked, their tokens and subagents, and the number of automated runs. The details stay at the bottom of the queue.
 
+**Coming back after a pause.** A paused session with 50K+ tokens of context says what the next turn costs before and after its prompt cache expires, and gives you two prompts to copy. **Copy /compact** (while the cache is warm) compacts with a focus on what matters. **Copy handoff** starts a new session instead: Clorbit puts the goal, your last requests, the changed files and the last answer together from the transcript, so the old session spends nothing. The handoff is on the Session page too.
+
 ### Search everything: ⌘K
 
 **⌘K** (Ctrl+K on Linux), or the magnifier in the top bar, opens one search box over the pages, your sessions (by title, project or id), your skills and **what was said in conversations** — your prompts and the agents' texts, not tool calls or their output. Every word has to be in the same message; the beginning of a word is enough. **Enter** opens the session, **⌘↵** copies `cd <folder> && claude --resume <id>` to continue it in a terminal (the Session page has the same button).

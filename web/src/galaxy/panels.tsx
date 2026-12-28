@@ -1,6 +1,7 @@
 // Side panels of the galaxy (session, agent, cluster) and the legend; the session and agent ones also serve the time machine.
 import type { ReactNode } from 'react';
 import type { AgentNode, LiveSession } from '@shared/api';
+import PauseHelp from '../components/PauseHelp';
 import RenameTitle from '../components/RenameTitle';
 import TerminalButton from '../components/TerminalButton';
 import { projectColor } from '../console/store';
@@ -122,6 +123,7 @@ export function SessionPanel({ s, eng, onAgent, pin, onClose, now, replay = fals
       {pin && <PinRow pin={pin} />}
       {!replay && s.limitHit ? <LimitLine s={s} /> : s.statusReason && <div className={`gx-reason ${s.status}`}>{s.statusReason}</div>}
       {!replay && <CacheLine s={s} />}
+      {!replay && <PauseHelp s={s} now={at} className="gx-btn" />}
       {!replay && s.alive && !isCowork(s) && <TerminalButton sessionId={s.sessionId} info={s.terminal} className={s.status === 'waiting' ? 'gx-btn primary' : 'gx-btn'} />}
       {s.root.lastText && <blockquote className="gx-quote">{quote(s.root.lastText, 220)}</blockquote>}
       <div className="gx-grid">

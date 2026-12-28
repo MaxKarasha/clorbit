@@ -30,3 +30,4 @@
 .ibx__since a:hover { color: #fff; text-decoration: underline; }
 .ibx-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 9px; border: 1px solid rgba(255, 177, 92, 0.5); border-radius: 10px; background: rgba(255, 177, 92, 0.1); color: var(--c-waiting); font: 500 12.5px var(--font-ui); white-space: nowrap; cursor: pointer; }
 .ibx-btn i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.ibx__main .ibx__cache.is-soon { color: var(--c-waiting); }

@@ -10,6 +10,7 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 
 - **"Waiting for you" queue.** Click "2 waiting" in the galaxy's status bar (or the orange counter on the analytics pages, or find it with ⌘K): every session that needs you in one list, the longest wait first, with what it asks — the command, or the text of its question — and "Open in …" for its terminal. Below it, sessions whose answer is ready, the nearest cache expiry first.
 - **Since your last visit.** After half an hour without a click in Clorbit a quiet card, and the queue panel, say what happened meanwhile: which sessions worked, how many tokens and subagents, how many automated runs.
+- **Help for a pause.** A paused session with 50K+ tokens of context shows what coming back costs once its prompt cache expires (from the model's cache prices) and offers two prompts to copy: a `/compact` with a focus while the cache is warm, and a **handoff** for a new session — the goal, your last requests, the changed files and the last answer, put together by Clorbit without a single token from the old session. In the session panel, the waiting queue and on the Session page.
 
 ### Fixed
 
