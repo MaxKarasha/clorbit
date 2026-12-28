@@ -7,6 +7,7 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - **A malformed request target no longer stops the server.** A request for `//` threw outside the error handling and ended the process; any page open in the browser could cause it. It now gets a 400, as do malformed escapes in session ids (they were a 500).
+- **Requests addressed to another host name are refused.** A web site that points its own domain at 127.0.0.1 (DNS rebinding) could read the local API; the server now answers only `127.0.0.1`, `localhost` and `[::1]`.
 
 ## 0.11.0
 

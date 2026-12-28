@@ -111,6 +111,15 @@ describe('reading routes', () => {
     expect(await status('/api/health')).toBe(200);
   });
 
+  it('answers only requests addressed to a local name (DNS rebinding)', async () => {
+    const { port } = new URL(base);
+    const as = (host: string) => new Promise<number | undefined>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/api/live', headers: { host } }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+    });
+    for (const h of [`127.0.0.1:${port}`, `localhost:${port}`, 'localhost', `[::1]:${port}`]) expect(await as(h)).toBe(200);
+    for (const h of ['evil.example', `evil.example:${port}`, 'localhost.evil.example']) expect(await as(h)).toBe(403);
+  });
+
   it('the event stream opens as SSE', async () => {
     const ac = new AbortController();
     const r = await req('/api/events', { signal: ac.signal });

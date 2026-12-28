@@ -20,11 +20,23 @@ export function readBody(req: http.IncomingMessage, limit = 2_000_000): Promise<
   });
 }
 
+const LOCAL_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * The request was addressed to this machine by a local name. A web site can point its own domain at 127.0.0.1 (DNS
+ * rebinding) and would then read the answers as same-origin; its requests still carry that domain in Host.
+ */
+export function localHost(req: http.IncomingMessage): boolean {
+  const h = req.headers.host;
+  if (!h) return true; // HTTP/1.0 tools; browsers always send it
+  return LOCAL_NAMES.has(h.replace(/:\d+$/, '').toLowerCase());
+}
+
 /** Writes from the UI must come from a local page: a cross-site page in the browser cannot change settings. */
 export function localOrigin(req: http.IncomingMessage): boolean {
   const o = req.headers.origin;
   if (!o) return true;
-  try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(o).hostname); } catch { return false; }
+  try { return LOCAL_NAMES.has(new URL(o).hostname); } catch { return false; }
 }
 
 /** A cross-site form cannot send this content type. */

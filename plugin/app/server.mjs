@@ -5118,11 +5118,16 @@ function readBody(req, limit = 2e6) {
     req.on("error", reject);
   });
 }
+function localHost(req) {
+  const h = req.headers.host;
+  if (!h) return true;
+  return LOCAL_NAMES.has(h.replace(/:\d+$/, "").toLowerCase());
+}
 function localOrigin(req) {
   const o = req.headers.origin;
   if (!o) return true;
   try {
-    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(o).hostname);
+    return LOCAL_NAMES.has(new URL(o).hostname);
   } catch {
     return false;
   }
@@ -5146,11 +5151,12 @@ function serveStatic(res, dir, urlPath) {
   res.writeHead(200, { "content-type": MIME[path12.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
   fs13.createReadStream(file).pipe(res);
 }
-var isJson, MIME;
+var LOCAL_NAMES, isJson, MIME;
 var init_http = __esm({
   "server/http.ts"() {
     "use strict";
     init_i18n();
+    LOCAL_NAMES = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
     isJson = (req) => String(req.headers["content-type"] ?? "").includes("application/json");
     MIME = {
       ".html": "text/html; charset=utf-8",
@@ -10920,6 +10926,7 @@ function createHandler(d) {
     return null;
   }
   return async (req, res) => {
+    if (!localHost(req)) return json(res, 403, { error: errorText("en").forbidden });
     if (!URL.canParse(req.url ?? "/", "http://localhost")) return json(res, 400, { error: errorText("en").unknownRoute });
     const url = new URL(req.url ?? "/", "http://localhost");
     const p = url.pathname;

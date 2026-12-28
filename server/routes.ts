@@ -9,7 +9,7 @@ import { DATA_DIR, DIST_DIR, PORT, SERVE_WEB, VERSION } from './config';
 import { openSkillFile } from './editor';
 import type { HookLog } from './hook-log';
 import type { Hooks } from './hooks';
-import { decode, isJson, json, localOrigin, readBody, serveStatic } from './http';
+import { decode, isJson, json, localHost, localOrigin, readBody, serveStatic } from './http';
 import { errorText, parseLang, type Lang } from './i18n';
 import { insights } from './insights';
 import type { LimitsForecaster } from './limits-forecast';
@@ -248,6 +248,7 @@ export function createHandler(d: RouteDeps): http.RequestListener {
   }
 
   return async (req, res) => {
+    if (!localHost(req)) return json(res, 403, { error: errorText('en').forbidden });
     // A target like '//' is not a URL: thrown here, outside the try, it would take the whole process down.
     if (!URL.canParse(req.url ?? '/', 'http://localhost')) return json(res, 400, { error: errorText('en').unknownRoute });
     const url = new URL(req.url ?? '/', 'http://localhost');
