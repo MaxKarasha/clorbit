@@ -12,6 +12,10 @@ export function addT4(into: T4, t: T4): T4 {
   into[0] += t[0]; into[1] += t[1]; into[2] += t[2]; into[3] += t[3];
   return into;
 }
+/** A transcript's `message.usage` as compact tokens. */
+export const usageT4 = (u: any): T4 => [u.input_tokens || 0, u.output_tokens || 0, u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0];
+/** Everything the model read in that request: the size of the context. */
+export const contextT4 = (t: T4): number => t[0] + t[2] + t[3];
 export const toTokens = (t: T4): Tokens => ({ input: t[0], output: t[1], cacheRead: t[2], cacheWrite: t[3] });
 export const tokensTotal = (t: Tokens): number => t.input + t.output + t.cacheRead + t.cacheWrite;
 

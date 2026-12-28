@@ -12,7 +12,6 @@ import type { Lang } from './i18n';
 import { insightText } from './insights-text';
 import { stableId } from './recommend';
 import type { Store } from './store';
-import type { FileSummary } from './types';
 import { localDate, type T4 } from './util';
 
 const H = 3_600_000;

@@ -44,6 +44,25 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
+/** Changed params; null, undefined or an empty string removes one. */
+type QueryPatch = Record<string, string | null | undefined>;
+
+/** `path?query` with the patch applied to the query. */
+function withQuery(path: string, q: URLSearchParams, patch: QueryPatch): string {
+  for (const [k, v] of Object.entries(patch)) {
+    if (v == null || v === '') q.delete(k);
+    else q.set(k, v);
+  }
+  const qs = q.toString();
+  return `${path}${qs ? `?${qs}` : ''}`;
+}
+
+/** The current route with the patch applied. */
+function patchedRoute(patch: QueryPatch): string {
+  const r = getSnapshot();
+  return withQuery(r.path, new URLSearchParams(r.query), patch);
+}
+
 /** Params that carry over between screens: range and demo mode. */
 const STICKY = ['range', 'from', 'to', 'demo', 'mock'];
 
@@ -51,47 +70,28 @@ const STICKY = ['range', 'from', 'to', 'demo', 'mock'];
  * Builds a link that keeps the current route's range and demo mode.
  * patch: a null value removes the param.
  */
-export function href(path: string, patch: Record<string, string | null | undefined> = {}): string {
+export function href(path: string, patch: QueryPatch = {}): string {
   const cur = getSnapshot().query;
   const q = new URLSearchParams();
   for (const k of STICKY) {
     const v = cur.get(k);
     if (v != null) q.set(k, v);
   }
-  for (const [k, v] of Object.entries(patch)) {
-    if (v == null || v === '') q.delete(k);
-    else q.set(k, v);
-  }
-  const qs = q.toString();
-  return `#${path}${qs ? `?${qs}` : ''}`;
+  return `#${withQuery(path, q, patch)}`;
 }
 
-export function navigate(path: string, patch: Record<string, string | null | undefined> = {}): void {
+export function navigate(path: string, patch: QueryPatch = {}): void {
   window.location.hash = href(path, patch).slice(1);
 }
 
 /** Updates the current route's params without changing the path. */
-export function setQuery(patch: Record<string, string | null | undefined>): void {
-  const r = getSnapshot();
-  const q = new URLSearchParams(r.query);
-  for (const [k, v] of Object.entries(patch)) {
-    if (v == null || v === '') q.delete(k);
-    else q.set(k, v);
-  }
-  const qs = q.toString();
-  window.location.hash = `${r.path}${qs ? `?${qs}` : ''}`;
+export function setQuery(patch: QueryPatch): void {
+  window.location.hash = patchedRoute(patch);
 }
 
 /** Like setQuery, without a new history entry (typing in a search box). */
-export function replaceQuery(patch: Record<string, string | null | undefined>): void {
-  const r = getSnapshot();
-  const q = new URLSearchParams(r.query);
-  for (const [k, v] of Object.entries(patch)) {
-    if (v == null || v === '') q.delete(k);
-    else q.set(k, v);
-  }
-  const qs = q.toString();
-  window.history.replaceState(window.history.state, '', `#${r.path}${qs ? `?${qs}` : ''}`);
+export function replaceQuery(patch: QueryPatch): void {
+  window.history.replaceState(window.history.state, '', `#${patchedRoute(patch)}`);
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 

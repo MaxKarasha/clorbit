@@ -9,6 +9,7 @@ import {
 } from './types';
 import {
   addT4, estTokens, localDateHour, mcpKey, mcpSplit, parseTs, resultChars, sumT4, toolLabel, trimText, zeroT4, type T4,
+  usageT4,
 } from './util';
 import { OWN_SKILLS, STARTUP, hookEventKey, hookPluginKey } from './i18n';
 
@@ -274,7 +275,7 @@ export class FileScanner {
     if (reqKey && u && !c.recentReq.includes(reqKey)) {
       c.recentReq.push(reqKey);
       if (c.recentReq.length > RECENT_REQ) c.recentReq.splice(0, c.recentReq.length - RECENT_REQ);
-      const t: T4 = [u.input_tokens || 0, u.output_tokens || 0, u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0];
+      const t = usageT4(u);
       const total = sumT4(t);
       const { b, hour } = this.day(ts);
       addT4(b.t, t); b.turns++;

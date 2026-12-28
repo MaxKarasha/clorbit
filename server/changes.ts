@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentChanges, AgentStep, DiffHunk, FileChange, FileRead } from '../shared/api.ts';
-import { readLines, parseLine, type LineSink } from './lines';
+import { parseLine, readLines, SIDECHAIN, stringAt, type LineSink } from './lines';
 import type { Store } from './store';
 import type { FileSummary } from './types';
 import { parseTs, toolLabel, trimText } from './util';
@@ -41,12 +41,6 @@ const IS_ERROR = Buffer.from('"is_error":true');
 const TIMESTAMP = Buffer.from('"timestamp":"');
 const TUR = Buffer.from(',"toolUseResult":');
 const ASSISTANT = Buffer.from('"type":"assistant"');
-const SIDECHAIN = Buffer.from('"isSidechain":true');
-
-function stringAt(buf: Buffer, at: number): string | null {
-  const end = buf.indexOf(0x22, at);
-  return end > at ? buf.toString('latin1', at, end) : null;
-}
 
 /* ---------------- line diff ---------------- */
 

@@ -3,7 +3,7 @@ import { t, tp, type MsgKey } from '../i18n';
 import { useData } from '../lib/api';
 import { fmtInt, fmtPct } from '../lib/format';
 import { href, presetLabel, RANGE_PRESETS, setQuery, useRange, useRoute } from '../lib/router';
-import { ProfileButton } from './SettingsPanel';
+import { ProfileButton } from './ProfileButton';
 import { DemoStrip, ServerOffline } from './ServerState';
 import Starfield from './Starfield';
 import { cx } from './ui';

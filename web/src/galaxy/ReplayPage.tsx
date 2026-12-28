@@ -2,17 +2,17 @@
 // instead of live data. The scene, the console and the panels show the session as it was at the playhead.
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SessionReplay } from '@shared/api';
-import { ProfileButton } from '../components/SettingsPanel';
+import { ProfileButton } from '../components/ProfileButton';
 import { DemoStrip } from '../components/ServerState';
 import { getLang, locale, t, useLang } from '../i18n';
 import { apiGet } from '../lib/api';
 import { isDemo } from '../lib/demo';
 import { href } from '../lib/router';
-import { useSetting } from '../lib/settings';
 import { ConsoleDrawer, Ticker } from '../console/Console';
 import { consoleStore, setColorProvider } from '../console/store';
 import { GalaxyEngine, prettyModel, short, type Focus } from './engine';
-import { AgentPanel, findAgent, SessionPanel } from './GalaxyPage';
+import { AgentPanel, findAgent, SessionPanel } from './panels';
+import { AgentCrumbs, usePanelFlag, useReduceMotion, ZoomPad } from './shared';
 import { ReplayPlayer, type PlayerView } from './replay-player';
 import Scrubber from './Scrubber';
 import type { Selection } from './export/ExportDialog';
@@ -45,7 +45,6 @@ export default function ReplayPage({ id }: { id: string }) {
   /** The export range (I / O keys, or the dialog's buttons). */
   const [sel, setSel] = useState<Selection | null>(null);
   const lang = useLang();
-  const reduceMotion = useSetting((s) => s.interface.reduceMotion);
   const view = useSyncExternalStore(player?.subscribe ?? noop, player?.getView ?? (() => NO_VIEW));
 
   useEffect(() => {
@@ -67,18 +66,9 @@ export default function ReplayPage({ id }: { id: string }) {
     return () => { setColorProvider(null); eng.destroy(); consoleStore.reset(); };
   }, [id]);
 
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const apply = () => { if (engineRef.current) engineRef.current.reduceMotion = reduceMotion || mq.matches; };
-    apply();
-    mq.addEventListener('change', apply);
-    return () => mq.removeEventListener('change', apply);
-  }, [reduceMotion]);
+  useReduceMotion(engineRef);
 
-  useEffect(() => {
-    document.documentElement.dataset.gx = focus.t === 'none' ? 'on' : 'panel';
-  }, [focus.t]);
-  useEffect(() => () => { delete document.documentElement.dataset.gx; }, []);
+  usePanelFlag(focus.t !== 'none');
 
   // Load (and reload on a language change: status reasons are localized; the position is kept).
   const playerRef = useRef<ReplayPlayer | null>(null);
@@ -210,9 +200,7 @@ export default function ReplayPage({ id }: { id: string }) {
         <div className="gx-crumbs">
           <button onClick={() => go({ t: 'none' })}>{t('gx.replay.crumb')}</button>
           {focus.t !== 'none' && s && (<><span>▸</span><button onClick={() => go({ t: 'sys', sessionId: s.sessionId })}>{s.project}</button></>)}
-          {fAgent && fAgent.chain.slice(1).map((n) => (
-            <span key={n.id} className="gx-crumb-agent"><span>▸</span><button onClick={() => go({ t: 'agent', sessionId: s!.sessionId, agentId: n.id })} style={{ color: eng?.colorOf(s!.sessionId, n.id) }}>{n.type}</button></span>
-          ))}
+          {s && fAgent && <AgentCrumbs s={s} chain={fAgent.chain} eng={eng} go={go} />}
           {r.archived && <span className="gx-pill" title={t('gx.replay.archivedTitle')}>{t('gx.replay.archived')}</span>}
           {r.sampled && <span className="gx-pill" title={t('gx.replay.sampledTitle')}>{t('gx.replay.sampled', { kept: r.sampled.tool[0], total: r.sampled.tool[1] })}</span>}
           {r.live && <span className="gx-pill rp-live">{t('gx.replay.live')}</span>}
@@ -242,11 +230,7 @@ export default function ReplayPage({ id }: { id: string }) {
 
       {player && (
         <div className={`gx-zoom rp-zoom${focus.t !== 'none' ? ' gx-zoom--panel' : ''}`}>
-          <div className="gx-zoom-pad">
-            <button onClick={() => engineRef.current?.zoomBy(1.3)} title={t('gx.zoom.in')} aria-label={t('gx.zoom.in')}>+</button>
-            <button onClick={() => engineRef.current?.zoomBy(1 / 1.3)} title={t('gx.zoom.out')} aria-label={t('gx.zoom.out')}>−</button>
-            <button onClick={() => engineRef.current?.resetView()} title={t('gx.zoom.reset')} aria-label={t('gx.zoom.reset')}>⟲</button>
-          </div>
+          <ZoomPad engine={engineRef} />
         </div>
       )}
 

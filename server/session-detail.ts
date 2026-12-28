@@ -1,10 +1,11 @@
 // Session detail: parses a session's files on demand (timeline, full tree, token series), with an in-memory LRU.
 import type { SessionDetail, TimelineItem, UsageRow } from '../shared/api.ts';
 import { readLines, parseLine, type LineSink } from './lines';
+import { filesSig, SignedLru } from './session-cache';
 import type { Store } from './store';
 import { buildTree, type PidStatus } from './tree';
 import type { FileSummary } from './types';
-import { estTokens, parseTs, sumT4, toolLabel, trimText, toTokens, zeroT4, addT4 } from './util';
+import { addT4, contextT4, estTokens, parseTs, sumT4, toolLabel, toTokens, trimText, usageT4, zeroT4 } from './util';
 import { summarizeSession, Ctx } from './analytics';
 import { detailText, startupLabel, type Lang } from './i18n';
 
@@ -38,12 +39,12 @@ class DetailSink implements LineSink {
       if (key && msg.usage && !this.recent.includes(key)) {
         this.recent.push(key);
         if (this.recent.length > 64) this.recent.shift();
-        const u = msg.usage;
-        const total = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+        const t = usageT4(msg.usage);
+        const total = sumT4(t);
         this.cum += total;
         this.sinceTurn += total;
         if (this.isMain && !side) {
-          this.series.push({ ts, total: this.cum, context: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) });
+          this.series.push({ ts, total: this.cum, context: contextT4(t) });
         }
       }
       if (side) return;
@@ -80,16 +81,15 @@ class DetailSink implements LineSink {
   }
 }
 
-const lru = new Map<string, { sig: string; v: SessionDetail }>();
-const lruKey = (id: string, lang: Lang) => `${id}:${lang}`;
+const cache = new SignedLru<SessionDetail>(8);
 
 export async function sessionDetail(store: Store, sessionId: string, alive: boolean, lang: Lang = 'en', pidStatus: PidStatus = null): Promise<SessionDetail | null> {
   const files = store.sessionFiles(sessionId);
   if (!files.length) return null;
-  const sig = files.map((f) => `${f.path}:${f.size}:${store.isMissing(f.path) ? 'gone' : ''}`).sort().join('|') + `:${alive}:${pidStatus}:${lang}`;
-  const key = lruKey(sessionId, lang);
-  const hit = lru.get(key);
-  if (hit && hit.sig === sig) { lru.delete(key); lru.set(key, hit); return hit.v; }
+  const sig = filesSig(store, files) + `:${alive}:${pidStatus}:${lang}`;
+  const key = `${sessionId}:${lang}`;
+  const hit = cache.get(key, sig);
+  if (hit) return hit;
   const txt = detailText(lang);
 
   const main = files.find((f) => f.agentId === null) ?? null;
@@ -130,8 +130,7 @@ export async function sessionDetail(store: Store, sessionId: string, alive: bool
     : [];
   const v: SessionDetail = { summary, tree: tree.root, timeline, context, tools: sessionTools(files), tokensSeries: series };
   if (archived) v.archived = true;
-  lru.set(key, { sig, v });
-  if (lru.size > 8) lru.delete(lru.keys().next().value!);
+  cache.set(key, sig, v);
   return v;
 }
 

@@ -8,7 +8,7 @@ import { deriveWaits, WAIT_CAP_MS, type HookLog } from './hook-log';
 import type { FileSummary } from './types';
 import { localDate } from './util';
 import type { Lang } from './i18n';
-import { insightText, type InsightText } from './insights-text';
+import { insightText } from './insights-text';
 import { defaultEnv, hash8, type RecommendEnv } from './recommend';
 import { agentRecommendations } from './recommend-agents';
 import { mcpRecommendations } from './recommend-mcp';

@@ -12,7 +12,7 @@ import type {
   Tokens,
   UsageRow,
 } from '@shared/api';
-import { t, tp } from '../i18n';
+import { t } from '../i18n';
 import type enMock from '../i18n/en/mock';
 import { MOCK_PLAN, mockLimits } from './limits';
 import {

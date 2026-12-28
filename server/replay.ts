@@ -3,11 +3,12 @@
 // summaries allow: agents with their lifetimes and hourly tokens. The model of the replay is shared/replay.ts.
 import type { ReplayEvent, SessionReplay } from '../shared/api.ts';
 import { capReplayEvents, normalizeReplayEvents, REPLAY_MAX_EVENTS } from '../shared/replay';
-import { readLines, parseLine, type LineSink } from './lines';
+import { parseLine, readLines, SIDECHAIN, stringAt, type LineSink } from './lines';
+import { filesSig, SignedLru } from './session-cache';
 import type { Store } from './store';
 import { buildTree, WAIT_MS } from './tree';
 import type { FileSummary } from './types';
-import { contextLimitFor, parseTs, projectOf, sumT4, toolLabel, trimText, type T4 } from './util';
+import { contextLimitFor, contextT4, parseTs, projectOf, sumT4, toolLabel, trimText, usageT4, type T4 } from './util';
 import { reasonText, type Lang, type Reason } from './i18n';
 import { sessionTitle } from './titles';
 
@@ -18,7 +19,6 @@ const READ_PARALLEL = 4;
 const HEAD = 640;
 const TIMESTAMP = Buffer.from('"timestamp":"');
 const PERMISSION = Buffer.from('"permissionDecision":');
-const SIDECHAIN = Buffer.from('"isSidechain":true');
 /** Tools that wait for the user by design. */
 const ASKS_USER = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
@@ -28,11 +28,6 @@ interface Wait { from: number; to: number; reason: Reason; heuristic: boolean }
 
 /** A tool call waiting for its result (to find waits). */
 interface Call { ts: number; name: string; label: string; nextTs: number | null }
-
-function stringAt(buf: Buffer, at: number): string | null {
-  const end = buf.indexOf(0x22, at);
-  return end > at ? buf.toString('latin1', at, end) : null;
-}
 
 /**
  * Reads one transcript into replay events. Tool results are never JSON-parsed (they are most of the bytes):
@@ -156,9 +151,8 @@ export class ReplaySink implements LineSink {
       if (key && msg.usage && !this.recent.includes(key)) {
         this.recent.push(key);
         if (this.recent.length > 64) this.recent.shift();
-        const u = msg.usage;
-        const t: T4 = [u.input_tokens || 0, u.output_tokens || 0, u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0];
-        this.events.push(this.isMain ? { kind: 'tokens', ts, agentId: me, t, context: t[0] + t[2] + t[3] } : { kind: 'tokens', ts, agentId: me, t });
+        const t = usageT4(msg.usage);
+        this.events.push(this.isMain ? { kind: 'tokens', ts, agentId: me, t, context: contextT4(t) } : { kind: 'tokens', ts, agentId: me, t });
       }
       for (const b of Array.isArray(msg.content) ? msg.content : []) {
         if (b?.type === 'tool_use') {
@@ -324,24 +318,23 @@ function findNode(n: { id: string; type: string; description: string | null; chi
   return null;
 }
 
-const lru = new Map<string, { sig: string; v: SessionReplay }>();
+const cache = new SignedLru<SessionReplay>(6);
 
 /** GET /api/session/:id/replay. Null when the session is unknown. */
 export async function sessionReplay(store: Store, sessionId: string, alive: boolean, lang: Lang = 'en', now = Date.now()): Promise<SessionReplay | null> {
   const files = store.sessionFiles(sessionId);
   if (!files.length) return null;
   // A live session's replay ends "now": rebuilt when a transcript grows (or every 10 s while it waits).
-  const sig = files.map((f) => `${f.path}:${f.size}:${store.isMissing(f.path) ? 'gone' : ''}`).sort().join('|') + `:${alive}:${lang}:${alive ? Math.floor(now / 10_000) : ''}`;
+  const sig = filesSig(store, files) + `:${alive}:${lang}:${alive ? Math.floor(now / 10_000) : ''}`;
   const key = `${sessionId}:${lang}`;
-  const hit = lru.get(key);
-  if (hit && hit.sig === sig) { lru.delete(key); lru.set(key, hit); return hit.v; }
+  const hit = cache.get(key, sig);
+  if (hit) return hit;
   const main = files.find((f) => f.agentId === null) ?? null;
   const any = main ?? files[0];
   const v = await buildReplay(files, {
     sessionId, project: projectOf(any.cwd, any.projectDir), cwd: main?.cwd ?? any.cwd ?? '', title: sessionTitle(main),
     model: main?.model ?? null, effort: main?.effort ?? null,
   }, { alive, lang, now, isMissing: (p) => store.isMissing(p) });
-  lru.set(key, { sig, v });
-  if (lru.size > 6) lru.delete(lru.keys().next().value!);
+  cache.set(key, sig, v);
   return v;
 }

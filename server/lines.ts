@@ -108,3 +108,12 @@ export function parseLine(line: Buffer): any {
     return null;
   }
 }
+
+/** Marks a subagent's record inlined in the main transcript (older Claude Code). */
+export const SIDECHAIN = Buffer.from('"isSidechain":true');
+
+/** The JSON string that starts at `at` (after its opening quote), for values without escapes: ids, timestamps. */
+export function stringAt(buf: Buffer, at: number): string | null {
+  const end = buf.indexOf(0x22, at);
+  return end > at ? buf.toString('latin1', at, end) : null;
+}
