@@ -2,6 +2,12 @@
 
 All notable changes to Clorbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **A malformed request target no longer stops the server.** A request for `//` threw outside the error handling and ended the process; any page open in the browser could cause it. It now gets a 400, as do malformed escapes in session ids (they were a 500).
+
 ## 0.11.0
 
 ### Added

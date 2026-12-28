@@ -10920,6 +10920,7 @@ function createHandler(d) {
     return null;
   }
   return async (req, res) => {
+    if (!URL.canParse(req.url ?? "/", "http://localhost")) return json(res, 400, { error: errorText("en").unknownRoute });
     const url = new URL(req.url ?? "/", "http://localhost");
     const p = url.pathname;
     const lang = parseLang(url.searchParams);

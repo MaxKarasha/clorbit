@@ -2,6 +2,7 @@
 // against a real server over an empty-ish synthetic Claude dir.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,6 +99,16 @@ describe('reading routes', () => {
     expect(await status('/api/live', { method: 'HEAD' })).toBe(200);
     expect(await status('/api/live', { method: 'DELETE' })).toBe(405);
     expect(await status('/api/live', post('{}'))).toBe(405);
+  });
+
+  it('a malformed request target is 400 and does not take the server down', async () => {
+    const { port } = new URL(base);
+    const code = await new Promise<number | undefined>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '//' }, (r) => { r.resume(); resolve(r.statusCode); }).on('error', reject);
+    });
+    expect(code).toBe(400);
+    expect(await status('/api/session/%E0%A4%A')).toBe(400);
+    expect(await status('/api/health')).toBe(200);
   });
 
   it('the event stream opens as SSE', async () => {

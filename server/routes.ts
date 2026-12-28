@@ -248,6 +248,8 @@ export function createHandler(d: RouteDeps): http.RequestListener {
   }
 
   return async (req, res) => {
+    // A target like '//' is not a URL: thrown here, outside the try, it would take the whole process down.
+    if (!URL.canParse(req.url ?? '/', 'http://localhost')) return json(res, 400, { error: errorText('en').unknownRoute });
     const url = new URL(req.url ?? '/', 'http://localhost');
     const p = url.pathname;
     const lang = parseLang(url.searchParams);
