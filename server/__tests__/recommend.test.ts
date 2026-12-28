@@ -269,7 +269,7 @@ describe('hidden recommendations persist', () => {
     const a = new SettingsStore(ClorbitDb.open(dbFile));
     a.update({ recommendations: { unusedDays: 45, dismissed: ['unused-plugins:1a2b3c4d', 'hook-context:hooky', 'bad id with spaces'] } });
     const b = new SettingsStore(ClorbitDb.open(dbFile));
-    expect(b.get().recommendations).toEqual({ unusedDays: 45, dismissed: ['unused-plugins:1a2b3c4d', 'hook-context:hooky'] });
+    expect(b.get().recommendations).toEqual({ unusedDays: 45, dismissed: ['unused-plugins:1a2b3c4d', 'hook-context:hooky'], applied: [] });
     expect(b.update({ recommendations: { dismissed: ['hook-context:hooky'] } }).recommendations.dismissed).toEqual(['hook-context:hooky']);
   });
 });

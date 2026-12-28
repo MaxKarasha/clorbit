@@ -7,6 +7,7 @@ import { mockAbout, mockLimits, mockLimitsHistory } from './limits';
 import { mockReplay } from './replay';
 import { mockProcs } from './procs';
 import { mockAgentChanges } from './changes';
+import { mockApplied } from './applied';
 import { mockSearch, mockSearchText, mockSince } from './search';
 import { mockSkillDetail, mockSkillFile, mockSkills } from './skills';
 
@@ -49,6 +50,7 @@ export function mockResolve(path: string): unknown {
   if (p === '/api/analytics/overview') return mockOverview(range);
   if (p === '/api/analytics/attribution') return mockAttribution(range);
   if (p === '/api/analytics/sessions') return mockSessions(range, q.get('project'));
+  if (p === '/api/insights/applied') return mockApplied();
   if (p === '/api/insights') {
     const page = q.get('page');
     const days = Number(q.get('unusedDays')) || undefined;

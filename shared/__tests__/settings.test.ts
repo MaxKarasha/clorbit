@@ -127,7 +127,7 @@ describe('quiet hours', () => {
     expect(isSilenced(muted, now + 60_001)).toBe(false);
   });
   it('recommendations: threshold clamped, hidden ids validated, deduplicated and capped', () => {
-    expect(DEFAULT_SETTINGS.recommendations).toEqual({ unusedDays: 30, dismissed: [] });
+    expect(DEFAULT_SETTINGS.recommendations).toEqual({ unusedDays: 30, dismissed: [], applied: [] });
     expect(normalizeSettings({ recommendations: { unusedDays: 2 } }).recommendations.unusedDays).toBe(7);
     expect(normalizeSettings({ recommendations: { unusedDays: 1000 } }).recommendations.unusedDays).toBe(365);
     expect(normalizeSettings({ recommendations: { unusedDays: 44.6 } }).recommendations.unusedDays).toBe(45);
@@ -140,7 +140,7 @@ describe('quiet hours', () => {
     expect(kept[kept.length - 1]).toBe(`r:${MAX_DISMISSED + 19}`);
     // A PUT without the list keeps it; an empty list clears it.
     const base = normalizeSettings({ recommendations: { dismissed: ['a:1'] } });
-    expect(normalizeSettings({ recommendations: { unusedDays: 60 } }, base).recommendations).toEqual({ unusedDays: 60, dismissed: ['a:1'] });
+    expect(normalizeSettings({ recommendations: { unusedDays: 60 } }, base).recommendations).toEqual({ unusedDays: 60, dismissed: ['a:1'], applied: [] });
     expect(normalizeSettings({ recommendations: { dismissed: [] } }, base).recommendations.dismissed).toEqual([]);
     // A base saved by an older build has no recommendations block.
     const legacy = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));

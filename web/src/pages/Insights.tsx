@@ -6,6 +6,7 @@ import { fmtDuration, fmtInt, fmtTokens } from '../lib/format';
 import { useSettings } from '../lib/settings';
 import { cx, Empty, PageHeader } from '../components/ui';
 import { HiddenToggle, PAGE_LINK, REC_SEV, RecommendationCard, useDismissed } from '../components/Recommendations';
+import Applied from './Applied';
 import { Eyebrow, Guard, useRangeApi } from './common';
 
 /** Every recommendation of every tab, with the same cards as the tabs' strips. */
@@ -20,7 +21,12 @@ export default function Insights() {
         lede={t('insights.lede')}
       />
       <Guard state={q} label={t('insights.loading')}>
-        {(d) => <Body list={d} />}
+        {(d) => (
+          <div className="stack">
+            <Applied />
+            <Body list={d} />
+          </div>
+        )}
       </Guard>
     </>
   );
@@ -28,8 +34,9 @@ export default function Insights() {
 
 type Filter = InsightPage | 'all' | 'none';
 
-function Body({ list }: { list: Insight[] }) {
+function Body({ list: all }: { list: Insight[] }) {
   const dismissed = useDismissed();
+  const list = all.filter((i) => !dismissed.isDone(i.id));
   const [showHidden, setShowHidden] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   if (!list.length) return <Empty title={t('insights.emptyTitle')}>{t('insights.emptyText')}</Empty>;
@@ -89,7 +96,7 @@ function Body({ list }: { list: Insight[] }) {
       {visible.length > 0 ? (
         <div className="insights">
           {visible.map((ins, i) => (
-            <RecommendationCard key={ins.id} ins={ins} index={i} showPage onHide={() => dismissed.hide(ins.id)} />
+            <RecommendationCard key={ins.id} ins={ins} index={i} showPage onHide={() => dismissed.hide(ins.id)} onDone={() => dismissed.apply(ins)} />
           ))}
         </div>
       ) : (

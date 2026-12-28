@@ -727,6 +727,37 @@ export interface Insight {
   seeAlso?: InsightPage;
 }
 
+/** A recommendation the user marked as done (Settings.recommendations.applied). */
+export interface AppliedRecommendation {
+  id: string;
+  /** When it was marked (epoch ms). */
+  at: number;
+  /** The card's title then, to show it after the card is gone. */
+  title: string;
+  /** Keys of the card's targets (agent types, tools…), when the measurement is about them. */
+  targets?: string[];
+}
+
+/** startup / subStartup: median startup context of a session / subagent, tokens; topModel: the share of those agents' tokens
+ *  on a top model; rebuilds: tokens written to the cache again after breaks, per active day; compactions: auto-compactions
+ *  per active day; bigResults: tokens of huge tool results per active day; rereads: repeated reads per session; errors:
+ *  share of failed calls. */
+export type AppliedMetric = 'startup' | 'subStartup' | 'topModel' | 'rebuilds' | 'compactions' | 'bigResults' | 'rereads' | 'errors';
+
+/** GET /api/insights/applied: the two weeks before the mark against everything since (interactive sessions). */
+export interface AppliedResult {
+  id: string;
+  title: string;
+  at: number;
+  metric: AppliedMetric | null;
+  /** collecting: fewer than `need` sessions (or active days) since; unmeasured: nothing to compare. */
+  status: 'better' | 'same' | 'worse' | 'collecting' | 'unmeasured';
+  before: number | null;
+  after: number | null;
+  have: number;
+  need: number;
+}
+
 /** The analytics tabs a recommendation can be shown on. */
 export type InsightPage = 'skills' | 'mcp' | 'startup' | 'tools' | 'subagents' | 'sessions' | 'overview' | 'limits' | 'session';
 export const INSIGHT_PAGES: InsightPage[] = ['skills', 'mcp', 'startup', 'tools', 'subagents', 'sessions', 'overview', 'limits', 'session'];
@@ -829,8 +860,9 @@ export interface Settings {
    *  A PUT replaces the whole pins map (that is how a pin is removed); at most MAX_PINS (shared/settings.ts). */
   layout: { gravity: boolean; pins: Record<string, LayoutPin> };
   /** Recommendations. unusedDays: "consider unused after N days" (RECOMMEND_DAYS in shared/settings.ts);
-   *  dismissed: ids of hidden recommendations (a PUT replaces the whole list; at most MAX_DISMISSED). Additive (0.4+). */
-  recommendations: { unusedDays: number; dismissed: string[] };
+   *  dismissed: ids of hidden recommendations (a PUT replaces the whole list; at most MAX_DISMISSED). Additive (0.4+).
+   *  applied (0.12+): recommendations marked as done, replaced as a whole too (at most MAX_APPLIED). */
+  recommendations: { unusedDays: number; dismissed: string[]; applied: AppliedRecommendation[] };
   /** "Open in terminal": which app hosts the sessions ('auto' detects it per session; 'off' hides the button). Additive (0.6+). */
   terminal: { app: TerminalChoice };
   /** Which app "Open in editor" uses for skill files. */
@@ -865,7 +897,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dnd: { enabled: false, quietHours: { enabled: false, from: '22:00', to: '08:00' }, mutedUntil: null },
   interface: { lang: 'en', autoTour: false, reduceMotion: false, showAutomated: false, showCowork: true },
   layout: { gravity: true, pins: {} },
-  recommendations: { unusedDays: 30, dismissed: [] },
+  recommendations: { unusedDays: 30, dismissed: [], applied: [] },
   terminal: { app: 'auto' },
   editor: { app: 'auto' },
   sessionNames: {},
@@ -903,6 +935,7 @@ export interface AboutInfo {
 //                                                 'session' with session=<id>: that session's own cards over its whole
 //                                                 span (from/to ignored); unusedDays: overrides
 //                                                 Settings.recommendations.unusedDays, 7..365)
+//   /api/insights/applied                       → AppliedResult[] (recommendations marked as done: before and after)
 //   /api/limits/history?from&to                 → LimitsPoint[] (from/to: 'YYYY-MM-DD' or epoch ms; default last 7 days)
 //   /api/limits/forecast                        → LimitsForecast (source 'none' without the status-line capture)
 //   /api/debug/scan, /api/debug/db              → diagnostics (scan stats; SQLite row counts, size, archived files)

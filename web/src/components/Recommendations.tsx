@@ -3,7 +3,8 @@
 // Clorbit never changes anything itself: a card offers a prompt to paste into a Claude Code session.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { Insight, InsightPage, InsightPrompts, InsightSaving } from '@shared/api';
-import { homePage, OVERVIEW_MAX } from '@shared/insights';
+import { doneKey, homePage, OVERVIEW_MAX } from '@shared/insights';
+import { APPLIED_QUIET_MS } from '@shared/settings';
 import { t, tp, type MsgKey } from '../i18n';
 import { useApi } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -51,8 +52,16 @@ export function useDismissed() {
   const s = useSettings();
   const list = s.recommendations.dismissed;
   const set = new Set(list);
+  const applied = s.recommendations.applied ?? [];
+  const quiet = new Set(applied.filter((a) => Date.now() - a.at < APPLIED_QUIET_MS).map((a) => doneKey(a.id)));
   return {
     set,
+    /** Marked as done lately: neither shown nor counted as hidden. */
+    isDone: (id: string) => quiet.has(doneKey(id)),
+    apply: (i: Insight) => updateSettings({
+      recommendations: { applied: [...applied.filter((a) => doneKey(a.id) !== doneKey(i.id)), { id: i.id, at: Date.now(), title: i.title, targets: i.targets?.map((x) => x.key) }] },
+    }),
+    unapply: (id: string) => updateSettings({ recommendations: { applied: applied.filter((a) => a.id !== id) } }),
     hide: (id: string) => updateSettings({ recommendations: { dismissed: [...list.filter((x) => x !== id), id] } }),
     show: (id: string) => updateSettings({ recommendations: { dismissed: list.filter((x) => x !== id) } }),
   };
@@ -74,7 +83,8 @@ export default function Recommendations({ page, session }: { page: InsightPage; 
   if (!q.data) return null;
   const top = page === 'overview';
   // The Overview keeps the server's ranking (by savings); a tab puts actionable cards (with a prompt) first.
-  const ranked = top ? q.data : [...q.data].sort((a, b) => Number(!!b.prompts) - Number(!!a.prompts) || recOrder(a, b));
+  const open = q.data.filter((i) => !dismissed.isDone(i.id));
+  const ranked = top ? open : [...open].sort((a, b) => Number(!!b.prompts) - Number(!!a.prompts) || recOrder(a, b));
   const visible = ranked.filter((i) => !dismissed.set.has(i.id));
   const hidden = ranked.filter((i) => dismissed.set.has(i.id));
   if (!visible.length && !hidden.length) return null;
@@ -93,7 +103,7 @@ export default function Recommendations({ page, session }: { page: InsightPage; 
       {shown.length > 0 && (
         <div className={cx('recs__grid', top && 'recs__grid--top')}>
           {shown.map((ins, i) => (
-            <RecommendationCard key={ins.id} ins={ins} index={i} compact showPage={top} onHide={() => dismissed.hide(ins.id)} />
+            <RecommendationCard key={ins.id} ins={ins} index={i} compact showPage={top} onHide={() => dismissed.hide(ins.id)} onDone={session ? undefined : () => dismissed.apply(ins)} />
           ))}
         </div>
       )}
@@ -143,6 +153,7 @@ export function RecommendationCard({
   showPage = false,
   onHide,
   onShow,
+  onDone,
 }: {
   ins: Insight;
   index?: number;
@@ -153,6 +164,8 @@ export function RecommendationCard({
   showPage?: boolean;
   onHide?: () => void;
   onShow?: () => void;
+  /** "I did this": the card goes away and its effect is measured on the Insights page. */
+  onDone?: () => void;
 }) {
   const sev = REC_SEV[ins.severity];
   const home = showPage ? homePage(ins) : null;
@@ -240,6 +253,11 @@ export function RecommendationCard({
             {t('rec.open', { page: t(homeLink.labelKey) })}
           </a>
         ) : null}
+        {!hidden && onDone && (
+          <button type="button" className="btn btn--ghost btn--sm rec__done" onClick={onDone} title={t('rec.doneTip')}>
+            {t('rec.done')}
+          </button>
+        )}
         {hidden ? (
           <button type="button" className="btn btn--ghost btn--sm" onClick={onShow}>
             {t('rec.unhide')}

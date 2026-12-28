@@ -77,6 +77,10 @@ Claude Code deletes transcripts older than 30 days by default. When a known tran
 
 Analytics are computed in memory from the summaries and memoized per store version, range and language.
 
+## Did it help?
+
+`Settings.recommendations.applied` keeps the cards marked as done (id, time, title, target keys). `server/applied.ts` maps a card's rule to a metric (`RULES`) and measures it over the summaries in memory: per session for startup sizes (median) and re-reads (mean), per active day for the rest, 14 days before the mark against everything after it, automated sessions left out, the day of the mark itself left out of daily metrics. `doneKey` (`shared/insights.ts`) decides what a mark covers: the whole rule when its targets are sessions or files (their ids change daily), else that exact card. After `APPLIED_QUIET_MS` a card that is still produced is shown again.
+
 ## Waiting queue
 
 `web/src/inbox/model.ts` (pure, unit-tested) builds the queue from the live snapshot the page already has: `queueOf` puts waiting sessions first (longest wait on top; what is asked comes from the waiting agent's pending call, `AskUserQuestion` labels carry the question), then ones with the answer ready, by cache expiry. `store.ts` keeps the last snapshot (NotificationCenter passes on every one it sees, on any page) and notices an absence: the time of the last click or key is in `localStorage`, and after 30 min without one the next asks `GET /api/since?ts=` (`server/since.ts`, computed from the summaries in memory) once.

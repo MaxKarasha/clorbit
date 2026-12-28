@@ -311,4 +311,6 @@ export default {
   'mock.rec.lim.page.overview': 'Overview',
   'mock.rec.lim.page.limits': 'Limits',
   'mock.rec.lim.page.session': 'Session',
+  'mock.applied.1': 'Two unused plugins are off',
+  'mock.applied.2': 'Compact before a long break',
 } satisfies Record<string, string>;

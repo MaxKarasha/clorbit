@@ -1,5 +1,5 @@
 // Settings validation and the "should this be silent now" math, shared by the server and the web app.
-import { DEFAULT_SETTINGS, EDITOR_APPS, NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, type EditorApp, type EditorChoice, type LayoutPin, type NotifyRule, type Settings, type SoundTheme, type TerminalApp, type TerminalChoice } from './api';
+import { DEFAULT_SETTINGS, EDITOR_APPS, NOTIFY_EVENTS, SOUND_THEMES, TERMINAL_APPS, type AppliedRecommendation, type EditorApp, type EditorChoice, type LayoutPin, type NotifyRule, type Settings, type SoundTheme, type TerminalApp, type TerminalChoice } from './api';
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
@@ -57,6 +57,24 @@ export function normalizeDismissed(v: unknown): string[] | null {
   return [...seen].slice(-MAX_DISMISSED);
 }
 
+/** How many recommendations marked as done are kept (the newest win). */
+export const MAX_APPLIED = 100;
+/** A card marked as done stays away this long; if its problem is still there afterwards, it is shown again. */
+export const APPLIED_QUIET_MS = 30 * 86_400_000;
+
+/** Validates the list of applied recommendations: known shape only, one entry per id (the last wins). */
+export function normalizeApplied(v: unknown, now = Date.now()): AppliedRecommendation[] | null {
+  if (!Array.isArray(v)) return null;
+  const by = new Map<string, AppliedRecommendation>();
+  for (const x of v) {
+    if (!isObj(x) || typeof x.id !== 'string' || !DISMISS_ID.test(x.id) || typeof x.at !== 'number' || !Number.isFinite(x.at) || x.at <= 0) continue;
+    const targets = Array.isArray(x.targets) ? x.targets.filter((t): t is string => typeof t === 'string' && t.length > 0 && t.length <= 200).slice(0, 50) : [];
+    by.delete(x.id);
+    by.set(x.id, { id: x.id, at: Math.round(Math.min(x.at, now)), title: typeof x.title === 'string' ? x.title.slice(0, 300) : '', ...(targets.length ? { targets } : {}) });
+  }
+  return [...by.values()].slice(-MAX_APPLIED);
+}
+
 const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4 : null);
 
 /** Validates a pins map: known key shapes only, coordinates clamped to 0..1, at most MAX_PINS (the newest win). */
@@ -91,6 +109,7 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
   const out = cloneSettings(base);
   // A base saved by an older build has no recommendations block yet.
   if (!isObj(out.recommendations)) out.recommendations = cloneSettings(DEFAULT_SETTINGS).recommendations;
+  if (!Array.isArray(out.recommendations.applied)) out.recommendations.applied = [];
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
   if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
   if (typeof out.interface.showCowork !== 'boolean') out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
@@ -152,6 +171,8 @@ export function normalizeSettings(patch: unknown, base: Settings = DEFAULT_SETTI
     // Like pins, the list is replaced as a whole: showing a card again is sending the list without it.
     const ids = normalizeDismissed(r.dismissed);
     if (ids) out.recommendations.dismissed = ids;
+    const applied = normalizeApplied(r.applied, now);
+    if (applied) out.recommendations.applied = applied;
   }
   // Like pins, the map is replaced as a whole: removing a name is sending the map without it.
   const names = normalizeSessionNames(patch.sessionNames);

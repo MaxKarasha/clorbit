@@ -3,6 +3,7 @@
 import type http from 'node:http';
 import { INSIGHT_PAGES, type AboutInfo, type InsightPage } from '../shared/api';
 import { RECOMMEND_DAYS } from '../shared/settings';
+import { appliedResults } from './applied';
 import { attribution, overview, parseRange, sessions } from './analytics';
 import { sessionAgentChanges } from './changes';
 import { DATA_DIR, DIST_DIR, PORT, SERVE_WEB, VERSION } from './config';
@@ -216,6 +217,7 @@ export function createHandler(d: RouteDeps): http.RequestListener {
         orNotFound(c, await sessionDetail(store, id, alive, c.lang, alive ? pid?.status ?? null : null), c.err.notFound);
       },
     },
+    { path: '/api/insights/applied', run: (c) => ok(c, appliedResults(store, settings.get().recommendations.applied)) },
     {
       path: '/api/insights',
       run: (c) => {

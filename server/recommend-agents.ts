@@ -37,7 +37,7 @@ export function modelPrice(model: string): number | null {
 }
 /** What `model: sonnet` runs on the Anthropic API (Claude Sonnet 5.6). */
 export const SONNET_PRICE = 2;
-const isTopTier = (model: string) => /opus|fable|mythos/i.test(model) && (modelPrice(model) ?? 0) > SONNET_PRICE;
+export const isTopTier = (model: string) => /opus|fable|mythos/i.test(model) && (modelPrice(model) ?? 0) > SONNET_PRICE;
 
 /** A: at least this many runs and this much of the saving (tokens' worth), and this share of tokens on a top-tier model. */
 const MODEL_MIN_RUNS = 3;

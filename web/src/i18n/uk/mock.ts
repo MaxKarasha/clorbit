@@ -313,4 +313,6 @@ export default {
   'mock.rec.lim.page.overview': 'Огляд',
   'mock.rec.lim.page.limits': 'Ліміти',
   'mock.rec.lim.page.session': 'Сесія',
+  'mock.applied.1': 'Два невживані плагіни вимкнено',
+  'mock.applied.2': 'Компакція перед довгою перервою',
 } satisfies Record<keyof typeof en, string>;

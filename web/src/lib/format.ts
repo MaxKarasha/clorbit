@@ -36,6 +36,9 @@ export function fmtCompact(n: number): string {
   return `${nf(2).format(n / 1e9)}B`;
 }
 
+/** One digit after the point: 3.4 · 12. */
+export const fmtDecimal = (n: number): string => nf(n < 10 ? 1 : 0).format(n);
+
 export function fmtPct(x: number, digits = 1): string {
   return t('fmt.pct', { n: nf(digits).format(x * 100) });
 }

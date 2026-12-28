@@ -420,7 +420,7 @@ var init_api = __esm({
       dnd: { enabled: false, quietHours: { enabled: false, from: "22:00", to: "08:00" }, mutedUntil: null },
       interface: { lang: "en", autoTour: false, reduceMotion: false, showAutomated: false, showCowork: true },
       layout: { gravity: true, pins: {} },
-      recommendations: { unusedDays: 30, dismissed: [] },
+      recommendations: { unusedDays: 30, dismissed: [], applied: [] },
       terminal: { app: "auto" },
       editor: { app: "auto" },
       sessionNames: {}
@@ -3318,6 +3318,17 @@ function normalizeDismissed(v) {
   }
   return [...seen].slice(-MAX_DISMISSED);
 }
+function normalizeApplied(v, now = Date.now()) {
+  if (!Array.isArray(v)) return null;
+  const by = /* @__PURE__ */ new Map();
+  for (const x of v) {
+    if (!isObj(x) || typeof x.id !== "string" || !DISMISS_ID.test(x.id) || typeof x.at !== "number" || !Number.isFinite(x.at) || x.at <= 0) continue;
+    const targets = Array.isArray(x.targets) ? x.targets.filter((t) => typeof t === "string" && t.length > 0 && t.length <= 200).slice(0, 50) : [];
+    by.delete(x.id);
+    by.set(x.id, { id: x.id, at: Math.round(Math.min(x.at, now)), title: typeof x.title === "string" ? x.title.slice(0, 300) : "", ...targets.length ? { targets } : {} });
+  }
+  return [...by.values()].slice(-MAX_APPLIED);
+}
 function normalizePins(v) {
   if (!isObj(v)) return null;
   const ok = [];
@@ -3340,6 +3351,7 @@ function cloneSettings(s) {
 function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
   const out = cloneSettings(base);
   if (!isObj(out.recommendations)) out.recommendations = cloneSettings(DEFAULT_SETTINGS).recommendations;
+  if (!Array.isArray(out.recommendations.applied)) out.recommendations.applied = [];
   if (!isObj(out.terminal)) out.terminal = cloneSettings(DEFAULT_SETTINGS).terminal;
   if (!isObj(out.editor)) out.editor = cloneSettings(DEFAULT_SETTINGS).editor;
   if (typeof out.interface.showCowork !== "boolean") out.interface.showCowork = DEFAULT_SETTINGS.interface.showCowork;
@@ -3399,6 +3411,8 @@ function normalizeSettings(patch, base = DEFAULT_SETTINGS, now = Date.now()) {
     }
     const ids = normalizeDismissed(r.dismissed);
     if (ids) out.recommendations.dismissed = ids;
+    const applied = normalizeApplied(r.applied, now);
+    if (applied) out.recommendations.applied = applied;
   }
   const names3 = normalizeSessionNames(patch.sessionNames);
   if (names3) out.sessionNames = names3;
@@ -3425,7 +3439,7 @@ function isSilenced(s, now = Date.now()) {
   const q2 = s.dnd.quietHours;
   return q2.enabled && inQuietHours(q2.from, q2.to, new Date(now));
 }
-var isObj, bool, HHMM, time, MAX_MUTE_MS, MAX_PINS, PIN_KEY, RECOMMEND_DAYS, MAX_DISMISSED, DISMISS_ID, MAX_SESSION_NAMES, MAX_SESSION_NAME, SESSION_ID, unit;
+var isObj, bool, HHMM, time, MAX_MUTE_MS, MAX_PINS, PIN_KEY, RECOMMEND_DAYS, MAX_DISMISSED, DISMISS_ID, MAX_SESSION_NAMES, MAX_SESSION_NAME, SESSION_ID, MAX_APPLIED, APPLIED_QUIET_MS, unit;
 var init_settings = __esm({
   "shared/settings.ts"() {
     "use strict";
@@ -3443,6 +3457,8 @@ var init_settings = __esm({
     MAX_SESSION_NAMES = 2e3;
     MAX_SESSION_NAME = 120;
     SESSION_ID = /^[\w-]{1,100}$/;
+    MAX_APPLIED = 100;
+    APPLIED_QUIET_MS = 30 * 864e5;
     unit = (v) => typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4 : null;
   }
 });
@@ -4230,6 +4246,305 @@ var init_recent_events = __esm({
   }
 });
 
+// shared/prompts.ts
+function shq(s) {
+  if (/^[\w@%+=:,./~-]+$/.test(s)) return s;
+  const esc = (x) => x.replace(/(["\\$`])/g, "\\$1");
+  if (s.startsWith("~/")) return `"$HOME/${esc(s.slice(2))}"`;
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+function itemLines(it, i, T) {
+  const out = [`${i + 1}. ${it.action} \u2014 ${it.why}`];
+  if (it.reviewOnly) out.push(`   ${T.review}`);
+  if (it.commands?.length) out.push(`   ${T.run}: ${it.commands.join(" && ")}`);
+  if (it.undo?.length) out.push(`   ${T.undo}: ${it.undo.join(" && ")}`);
+  return out;
+}
+function buildPrompts(spec) {
+  const T = TEXT[spec.lang] ?? TEXT.en;
+  const files = [...new Set(spec.items.flatMap((i) => i.files ?? []))];
+  const verify = spec.verify ?? [];
+  const head = [T.intro, "", `${T.found} ${spec.summary}`, T.estimates, ""];
+  const rules = (planLine, extra) => [
+    planLine,
+    ...extra,
+    T.backup(files),
+    T.noDelete,
+    T.onFail,
+    ...spec.notes ?? [],
+    T.report(verify),
+    T.newSessions
+  ].map((l) => `- ${l}`);
+  const items = spec.items.flatMap((it, i) => itemLines(it, i, T));
+  const all = [...head, T.itemsAll, ...items, "", T.rules, ...rules(T.planFirst, [])].join("\n");
+  const ask = [...head, ...T.askHow, "", T.itemsAsk, ...items, "", T.afterAsk, ...rules(T.planConfirmed, [T.onlyConfirmed])].join("\n");
+  return { all, ask };
+}
+function disablePluginItem(lang, o) {
+  return {
+    name: o.key,
+    action: ACTIONS[lang].disablePlugin(o.key),
+    why: o.why,
+    commands: [`claude plugin disable ${shq(o.key)} --scope user`],
+    undo: [`claude plugin enable ${shq(o.key)} --scope user`],
+    files: [o.settingsFile]
+  };
+}
+function enablePluginInProjectItem(lang, o) {
+  return {
+    name: `${o.key} \u2192 ${o.dir}`,
+    action: ACTIONS[lang].enableLocal(o.key, o.dir),
+    why: o.why,
+    commands: [`cd ${shq(o.dir)}`, `claude plugin enable ${shq(o.key)} --scope local`],
+    undo: [`cd ${shq(o.dir)}`, `claude plugin disable ${shq(o.key)} --scope local`],
+    files: [`${o.dir}/.claude/settings.local.json`]
+  };
+}
+function moveSkillItem(lang, o) {
+  const from = `${o.skillsDir}/${o.name}`;
+  const toDir = `${o.skillsDir}-disabled`;
+  const to = `${toDir}/${o.name}`;
+  return {
+    name: o.name,
+    action: ACTIONS[lang].moveSkill(o.name, from, to),
+    why: o.why,
+    commands: [`mkdir -p ${shq(toDir)}`, `mv ${shq(from)} ${shq(to)}`],
+    undo: [`mv ${shq(to)} ${shq(from)}`]
+  };
+}
+function reviewItem(o) {
+  return { ...o, reviewOnly: true };
+}
+function removeMcpServerItem(lang, o) {
+  const A = ACTIONS[lang];
+  const backup = A.backupOf(o.claudeJson);
+  if (o.scope === "local" && o.dir) {
+    return {
+      name: `${o.name} \u2192 ${o.dir}`,
+      action: A.removeMcpLocal(o.name, o.dir, o.claudeJson),
+      why: o.why,
+      commands: [`cd ${shq(o.dir)}`, `claude mcp remove ${shq(o.name)} --scope local`],
+      undo: [`cd ${shq(o.dir)}`, `claude mcp add-json ${shq(o.name)} ${jqGet(o.name, backup, true)} --scope local`],
+      files: [o.claudeJson]
+    };
+  }
+  return {
+    name: o.name,
+    action: A.removeMcpUser(o.name, o.claudeJson),
+    why: o.why,
+    commands: [`claude mcp remove ${shq(o.name)} --scope user`],
+    undo: [`claude mcp add-json ${shq(o.name)} ${jqGet(o.name, backup)} --scope user`],
+    files: [o.claudeJson]
+  };
+}
+function moveMcpToProjectsItem(lang, o) {
+  const A = ACTIONS[lang];
+  const n = shq(o.name);
+  return {
+    name: o.name,
+    action: A.moveMcp(o.name, o.dirs),
+    why: o.why,
+    commands: [
+      ...o.dirs.map((d) => `(cd ${shq(d)} && claude mcp add-json ${n} ${jqGet(o.name, shq(o.claudeJson))} --scope local)`),
+      `claude mcp remove ${n} --scope user`
+    ],
+    undo: [
+      ...o.dirs.map((d) => `(cd ${shq(d)} && claude mcp remove ${n} --scope local)`),
+      `claude mcp add-json ${n} ${jqGet(o.name, A.backupOf(o.claudeJson))} --scope user`
+    ],
+    files: [o.claudeJson]
+  };
+}
+function disableMcpJsonServerItem(lang, o) {
+  const file = `${o.dir}/.claude/settings.local.json`;
+  return { name: `${o.name} \u2192 ${o.dir}`, action: ACTIONS[lang].disableMcpJson(o.name, file), why: o.why, undo: [ACTIONS[lang].undoMcpJson(o.name)], files: [file] };
+}
+function disableClaudeAiConnectorsItem(lang, o) {
+  return { name: "disableClaudeAiConnectors", action: ACTIONS[lang].disableConnectors(o.settingsFile), why: o.why, undo: [ACTIONS[lang].undoConnectors], files: [o.settingsFile] };
+}
+function compressInstructionsItem(lang, o) {
+  return {
+    name: o.path,
+    action: ACTIONS[lang].compress(o.path),
+    why: o.why,
+    undo: [`cp ${ACTIONS[lang].backupOf(o.path)} ${shq(o.path)}`],
+    files: [o.path]
+  };
+}
+function consolidateMemoryItem(lang, o) {
+  return {
+    name: o.path,
+    action: ACTIONS[lang].consolidateMemory(o.path),
+    why: o.why,
+    undo: [`cp ${ACTIONS[lang].backupOf(o.path)} ${shq(o.path)}`],
+    files: [o.path]
+  };
+}
+function allowRuleItem(lang, o) {
+  return { name: `${o.rule} \u2192 ${o.file}`, action: ACTIONS[lang].allow(o.rule, o.file), why: o.why, undo: [ACTIONS[lang].undoAllow(o.rule)], files: [o.file] };
+}
+function instructionNoteItem(lang, o) {
+  return { name: o.name, action: ACTIONS[lang].note(o.file, o.section, o.text), why: o.why, undo: [ACTIONS[lang].undoNote], files: [o.file] };
+}
+function agentModelItem(lang, o) {
+  return { name: o.name, action: ACTIONS[lang].agentModel(o.name, o.file, o.model), why: o.why, undo: [ACTIONS[lang].undoAgentModel], files: [o.file] };
+}
+var TEXT, ACTIONS, PROMPT_NOTES, jqGet;
+var init_prompts = __esm({
+  "shared/prompts.ts"() {
+    "use strict";
+    TEXT = {
+      en: {
+        intro: "Clorbit (a local dashboard over my Claude Code sessions that changes nothing itself) suggests a change to my Claude Code setup.",
+        found: "What it found:",
+        estimates: "Its numbers are estimates from my session history. If what you see on disk differs (already disabled, folder missing), trust the disk and tell me.",
+        itemsAll: "Please make these changes:",
+        itemsAsk: "The candidates:",
+        run: "Run",
+        undo: "Undo",
+        review: "Nothing to change automatically \u2014 look and tell me what you would do.",
+        askHow: [
+          'Do not change anything yet. Go through the candidates one at a time and ask me about each \u2014 with the AskUserQuestion tool if you have it (one question per item, options "Yes, do it" and "No, keep it"), otherwise in plain text, waiting for my answer before the next one.',
+          "In each question say what it is, why it is suggested (the facts above) and what exactly will change."
+        ],
+        afterAsk: "After my last answer:",
+        rules: "How to work:",
+        planFirst: "First show me the full list of changes and every file they will touch, then go ahead.",
+        planConfirmed: "Show me the list of changes I confirmed and every file they will touch, then go ahead.",
+        onlyConfirmed: "Apply only what I confirmed; leave everything else as it is.",
+        backup: (files) => `Before editing any settings file, back it up next to itself with a timestamp${files.length ? `, e.g. ${files.map((f) => `cp ${shq(f)} ${shq(f)}.bak-$(date +%Y%m%d-%H%M%S)`).join("; ")}` : ""}.`,
+        noDelete: "Do not delete anything: folders are moved, not removed.",
+        onFail: "If a step fails or the item no longer exists, skip it and tell me why; do not improvise other changes.",
+        report: (verify) => `At the end${verify.length ? ` check the result (${verify.join("; ")}) and` : ","} show me a short report: what changed, what was skipped, where the backups are and how to undo each change.`,
+        newSessions: "Remind me that the changes apply to new Claude Code sessions: this one and other open sessions keep the old setup until restarted."
+      },
+      uk: {
+        intro: "Clorbit (\u0434\u0430\u0448\u0431\u043E\u0440\u0434, \u0449\u043E \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u0454 \u043C\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 Claude Code) \u0440\u0430\u0434\u0438\u0442\u044C \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Claude Code.",
+        found: "\u0429\u043E \u0432\u0456\u043D \u0437\u043D\u0430\u0439\u0448\u043E\u0432:",
+        estimates: "\u0419\u043E\u0433\u043E \u0447\u0438\u0441\u043B\u0430 \u2014 \u043E\u0446\u0456\u043D\u043A\u0438 \u0437\u0430 \u0456\u0441\u0442\u043E\u0440\u0456\u0454\u044E \u043C\u043E\u0457\u0445 \u0441\u0435\u0441\u0456\u0439. \u042F\u043A\u0449\u043E \u043D\u0430 \u0434\u0438\u0441\u043A\u0443 \u0456\u043D\u0430\u043A\u0448\u0435 (\u0432\u0436\u0435 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E, \u0442\u0435\u043A\u0438 \u043D\u0435\u043C\u0430\u0454) \u2014 \u0432\u0456\u0440 \u0434\u0438\u0441\u043A\u0443 \u0456 \u0441\u043A\u0430\u0436\u0438 \u043C\u0435\u043D\u0456.",
+        itemsAll: "\u0417\u0440\u043E\u0431\u0438, \u0431\u0443\u0434\u044C \u043B\u0430\u0441\u043A\u0430, \u0442\u0430\u043A\u0456 \u0437\u043C\u0456\u043D\u0438:",
+        itemsAsk: "\u041A\u0430\u043D\u0434\u0438\u0434\u0430\u0442\u0438:",
+        run: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430",
+        undo: "\u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
+        review: "\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u2014 \u043F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u0456 \u0441\u043A\u0430\u0436\u0438, \u0449\u043E \u0431 \u0442\u0438 \u0437\u0440\u043E\u0431\u0438\u0432.",
+        askHow: [
+          "\u041F\u043E\u043A\u0438 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439. \u041F\u0440\u043E\u0439\u0434\u0438\u0441\u044F \u043F\u043E \u043A\u0430\u043D\u0434\u0438\u0434\u0430\u0442\u0430\u0445 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u0439 \u0441\u043F\u0438\u0442\u0430\u0439 \u043C\u0435\u043D\u0435 \u043F\u0440\u043E \u043A\u043E\u0436\u0435\u043D \u2014 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u043C AskUserQuestion, \u044F\u043A\u0449\u043E \u0432\u0456\u043D \u0443 \u0442\u0435\u0431\u0435 \u0454 (\u043E\u0434\u043D\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u043D\u0430 \u043F\u0443\u043D\u043A\u0442, \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \xAB\u0422\u0430\u043A, \u0437\u0440\u043E\u0431\u0438\xBB \u0456 \xAB\u041D\u0456, \u0437\u0430\u043B\u0438\u0448\xBB), \u0456\u043D\u0430\u043A\u0448\u0435 \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0438\u043C \u0442\u0435\u043A\u0441\u0442\u043E\u043C, \u0434\u043E\u0447\u0435\u043A\u0430\u0432\u0448\u0438\u0441\u044C \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043F\u0435\u0440\u0435\u0434 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u043C.",
+          "\u0423 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u043F\u0438\u0442\u0430\u043D\u043D\u0456 \u0441\u043A\u0430\u0436\u0438, \u0449\u043E \u0446\u0435, \u0447\u043E\u043C\u0443 \u0440\u0430\u0434\u044F\u0442\u044C (\u0444\u0430\u043A\u0442\u0438 \u0432\u0438\u0449\u0435) \u0456 \u0449\u043E \u0441\u0430\u043C\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C\u0441\u044F."
+        ],
+        afterAsk: "\u041F\u0456\u0441\u043B\u044F \u043C\u043E\u0454\u0457 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456:",
+        rules: "\u042F\u043A \u043F\u0440\u0430\u0446\u044E\u0432\u0430\u0442\u0438:",
+        planFirst: "\u0421\u043F\u0435\u0440\u0448\u0443 \u043F\u043E\u043A\u0430\u0436\u0438 \u043F\u043E\u0432\u043D\u0438\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0437\u043C\u0456\u043D \u0456 \u0432\u0441\u0456 \u0444\u0430\u0439\u043B\u0438, \u044F\u043A\u0438\u0445 \u0432\u043E\u043D\u0438 \u0442\u043E\u0440\u043A\u043D\u0443\u0442\u044C\u0441\u044F, \u043F\u043E\u0442\u0456\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0439.",
+        planConfirmed: "\u041F\u043E\u043A\u0430\u0436\u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0437\u043C\u0456\u043D, \u044F\u043A\u0456 \u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432, \u0456 \u0432\u0441\u0456 \u0444\u0430\u0439\u043B\u0438, \u044F\u043A\u0438\u0445 \u0432\u043E\u043D\u0438 \u0442\u043E\u0440\u043A\u043D\u0443\u0442\u044C\u0441\u044F, \u043F\u043E\u0442\u0456\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0439.",
+        onlyConfirmed: "\u0417\u0430\u0441\u0442\u043E\u0441\u0443\u0439 \u043B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432; \u0443\u0441\u0435 \u0456\u043D\u0448\u0435 \u0437\u0430\u043B\u0438\u0448 \u044F\u043A \u0454.",
+        backup: (files) => `\u041F\u0435\u0440\u0435\u0434 \u0437\u043C\u0456\u043D\u043E\u044E \u0431\u0443\u0434\u044C-\u044F\u043A\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C \u0437\u0440\u043E\u0431\u0438 \u0439\u043E\u0433\u043E \u043A\u043E\u043F\u0456\u044E \u043F\u043E\u0440\u0443\u0447 \u0456\u0437 \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u043E\u044E \u0447\u0430\u0441\u0443${files.length ? `, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 ${files.map((f) => `cp ${shq(f)} ${shq(f)}.bak-$(date +%Y%m%d-%H%M%S)`).join("; ")}` : ""}.`,
+        noDelete: "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u0434\u0430\u043B\u044F\u0439: \u0442\u0435\u043A\u0438 \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u0438\u043C\u043E, \u0430 \u043D\u0435 \u0441\u0442\u0438\u0440\u0430\u0454\u043C\u043E.",
+        onFail: "\u042F\u043A\u0449\u043E \u043A\u0440\u043E\u043A \u043D\u0435 \u0432\u0434\u0430\u0432\u0441\u044F \u0430\u0431\u043E \u043F\u0443\u043D\u043A\u0442\u0443 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454 \u2014 \u043F\u0440\u043E\u043F\u0443\u0441\u0442\u0438 \u0439\u043E\u0433\u043E \u0439 \u043F\u043E\u044F\u0441\u043D\u0438 \u0447\u043E\u043C\u0443; \u0456\u043D\u0448\u0438\u0445 \u0437\u043C\u0456\u043D \u0432\u0456\u0434 \u0441\u0435\u0431\u0435 \u043D\u0435 \u0432\u0438\u0433\u0430\u0434\u0443\u0439.",
+        report: (verify) => `\u041D\u0430\u043F\u0440\u0438\u043A\u0456\u043D\u0446\u0456${verify.length ? ` \u043F\u0435\u0440\u0435\u0432\u0456\u0440 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 (${verify.join("; ")}) \u0456` : ""} \u043F\u043E\u043A\u0430\u0436\u0438 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0437\u0432\u0456\u0442: \u0449\u043E \u0437\u043C\u0456\u043D\u0435\u043D\u043E, \u0449\u043E \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E, \u0434\u0435 \u043A\u043E\u043F\u0456\u0457 \u0456 \u044F\u043A \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u0436\u043D\u0443 \u0437\u043C\u0456\u043D\u0443.`,
+        newSessions: "\u041D\u0430\u0433\u0430\u0434\u0430\u0439 \u043C\u0435\u043D\u0456, \u0449\u043E \u0437\u043C\u0456\u043D\u0438 \u0434\u0456\u044E\u0442\u044C \u0443 \u043D\u043E\u0432\u0438\u0445 \u0441\u0435\u0441\u0456\u044F\u0445 Claude Code: \u0446\u044F \u0439 \u0456\u043D\u0448\u0456 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0456 \u0441\u0435\u0441\u0456\u0457 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0437\u0456 \u0441\u0442\u0430\u0440\u0438\u043C\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u043C\u0438 \u0434\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0443."
+      }
+    };
+    ACTIONS = {
+      en: {
+        disablePlugin: (key) => `Disable the plugin ${key}`,
+        enableLocal: (key, dir) => `Enable the plugin ${key} only in the project ${dir} (local scope, not committed)`,
+        moveSkill: (name, from, to) => `Move my own skill "${name}" out of the skills folder (${from} \u2192 ${to})`,
+        removeMcpUser: (name, file) => `Remove the MCP server "${name}" from the user scope (only its entry in ${file}; nothing else is touched)`,
+        removeMcpLocal: (name, dir, file) => `Remove the MCP server "${name}" configured for the project ${dir} (local scope: its entry in ${file})`,
+        moveMcp: (name, dirs) => `Move the MCP server "${name}" from the user scope to the projects that use it (${dirs.join(", ")}; local scope, not committed)`,
+        disableMcpJson: (name, file) => `Turn off the project MCP server "${name}" for me: add "${name}" to "disabledMcpjsonServers" in ${file} (create the file if it is missing; the project's .mcp.json stays as it is)`,
+        undoMcpJson: (name) => `remove "${name}" from "disabledMcpjsonServers" again`,
+        disableConnectors: (file) => `Stop loading claude.ai connectors in Claude Code: set "disableClaudeAiConnectors": true in ${file} (they stay connected on claude.ai and keep working there)`,
+        undoConnectors: 'set "disableClaudeAiConnectors" back to false (or remove the key)',
+        compress: (file) => `Compress ${file} without losing meaning`,
+        consolidateMemory: (file) => `Consolidate the auto-memory index ${file}`,
+        backupOf: (file) => `<the backup of ${file}>`,
+        allow: (rule2, file) => `Add "${rule2}" to "permissions.allow" in ${file} (create the file or the list if missing; keep every other entry)`,
+        undoAllow: (rule2) => `remove "${rule2}" from "permissions.allow" again`,
+        note: (file, section, text) => `Add one line to the "${section}" section of ${file} (create the section at the end if it is missing): "${text}"`,
+        undoNote: "remove that line again (or restore the backup)",
+        agentModel: (name, file, model) => `Run the subagent ${name} on ${model}: set "model: ${model}" in the frontmatter of ${file} (replace an existing model line)`,
+        undoAgentModel: "put the previous model line back (or restore the backup)"
+      },
+      uk: {
+        disablePlugin: (key) => `\u0412\u0438\u043C\u043A\u043D\u0443\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D ${key}`,
+        enableLocal: (key, dir) => `\u0423\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D ${key} \u043B\u0438\u0448\u0435 \u0432 \u043F\u0440\u043E\u0454\u043A\u0442\u0456 ${dir} (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E, \u0431\u0435\u0437 \u043A\u043E\u043C\u0456\u0442\u0443)`,
+        moveSkill: (name, from, to) => `\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043C\u0456\u0439 \u0432\u043B\u0430\u0441\u043D\u0438\u0439 \u0441\u043A\u0456\u043B \xAB${name}\xBB \u0437 \u0442\u0435\u043A\u0438 \u0441\u043A\u0456\u043B\u0456\u0432 (${from} \u2192 ${to})`,
+        removeMcpUser: (name, file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB \u0437 \u0440\u0456\u0432\u043D\u044F \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 (\u043B\u0438\u0448\u0435 \u0439\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441 \u0443 ${file}; \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0447\u0456\u043F\u0430\u0442\u0438)`,
+        removeMcpLocal: (name, dir, file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB, \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u0438\u0439 \u0434\u043B\u044F \u043F\u0440\u043E\u0454\u043A\u0442\u0443 ${dir} (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u0456\u0432\u0435\u043D\u044C: \u0439\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441 \u0443 ${file})`,
+        moveMcp: (name, dirs) => `\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB \u0437 \u0440\u0456\u0432\u043D\u044F \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 \u0432 \u043F\u0440\u043E\u0454\u043A\u0442\u0438, \u0434\u0435 \u0432\u0456\u043D \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D (${dirs.join(", ")}; \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E, \u0431\u0435\u0437 \u043A\u043E\u043C\u0456\u0442\u0443)`,
+        disableMcpJson: (name, file) => `\u0412\u0438\u043C\u043A\u043D\u0443\u0442\u0438 \u0434\u043B\u044F \u043C\u0435\u043D\u0435 \u043F\u0440\u043E\u0454\u043A\u0442\u043D\u0438\u0439 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB: \u0434\u043E\u0434\u0430\u0442\u0438 "${name}" \u0434\u043E "disabledMcpjsonServers" \u0443 ${file} (\u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B, \u044F\u043A\u0449\u043E \u0439\u043E\u0433\u043E \u043D\u0435\u043C\u0430\u0454; .mcp.json \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438)`,
+        undoMcpJson: (name) => `\u0437\u043D\u043E\u0432\u0443 \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 "${name}" \u0437 "disabledMcpjsonServers"`,
+        disableConnectors: (file) => `\u041D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043D\u0435\u043A\u0442\u043E\u0440\u0438 claude.ai \u0443 Claude Code: \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u0438 "disableClaudeAiConnectors": true \u0443 ${file} (\u043D\u0430 claude.ai \u0432\u043E\u043D\u0438 \u043B\u0438\u0448\u0430\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u043C\u0438 \u0439 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C)`,
+        undoConnectors: '\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 "disableClaudeAiConnectors" \u0443 false (\u0430\u0431\u043E \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u043A\u043B\u044E\u0447)',
+        compress: (file) => `\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 ${file} \u0431\u0435\u0437 \u0432\u0442\u0440\u0430\u0442\u0438 \u0437\u043C\u0456\u0441\u0442\u0443`,
+        consolidateMemory: (file) => `\u0423\u043F\u043E\u0440\u044F\u0434\u043A\u0443\u0432\u0430\u0442\u0438 \u0456\u043D\u0434\u0435\u043A\u0441 \u0430\u0432\u0442\u043E\u043F\u0430\u043C'\u044F\u0442\u0456 ${file}`,
+        backupOf: (file) => `<\u043A\u043E\u043F\u0456\u044F ${file}>`,
+        allow: (rule2, file) => `\u0414\u043E\u0434\u0430\u0442\u0438 "${rule2}" \u0434\u043E "permissions.allow" \u0443 ${file} (\u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u0441\u043F\u0438\u0441\u043E\u043A, \u044F\u043A\u0449\u043E \u0457\u0445 \u043D\u0435\u043C\u0430\u0454; \u0440\u0435\u0448\u0442\u0443 \u0437\u0430\u043F\u0438\u0441\u0456\u0432 \u043D\u0435 \u0447\u0456\u043F\u0430\u0442\u0438)`,
+        undoAllow: (rule2) => `\u0437\u043D\u043E\u0432\u0443 \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 "${rule2}" \u0437 "permissions.allow"`,
+        note: (file, section, text) => `\u0414\u043E\u0434\u0430\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u044F\u0434\u043E\u043A \u0443 \u0440\u043E\u0437\u0434\u0456\u043B "${section}" \u0444\u0430\u0439\u043B\u0443 ${file} (\u044F\u043A\u0449\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0443 \u043D\u0435\u043C\u0430\u0454 \u2014 \u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0439\u043E\u0433\u043E \u0432 \u043A\u0456\u043D\u0446\u0456): "${text}"`,
+        undoNote: "\u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0446\u0435\u0439 \u0440\u044F\u0434\u043E\u043A (\u0430\u0431\u043E \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043A\u043E\u043F\u0456\u044E)",
+        agentModel: (name, file, model) => `\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0442\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430 ${name} \u043D\u0430 ${model}: \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u0438 "model: ${model}" \u0443 frontmatter \u0444\u0430\u0439\u043B\u0443 ${file} (\u0437\u0430\u043C\u0456\u043D\u0438\u0442\u0438 \u043D\u0430\u044F\u0432\u043D\u0438\u0439 \u0440\u044F\u0434\u043E\u043A model)`,
+        undoAgentModel: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0440\u044F\u0434\u043E\u043A model (\u0430\u0431\u043E \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043A\u043E\u043F\u0456\u044E)"
+      }
+    };
+    PROMPT_NOTES = {
+      en: {
+        mcpRemove: (file) => `Removing an MCP server's entry with "claude mcp remove" is the one removal allowed here, and only after ${file} is backed up; put each removed server's JSON config into the report so it can be added back.`,
+        jq: "The commands use jq to copy a server's JSON config; if jq is missing, copy the JSON by hand from the file.",
+        compress: [
+          "Keep every rule, fact and instruction: remove repetition, filler and outdated parts, merge overlapping sections, prefer short bullet points.",
+          "Move parts needed only now and then (long examples, reference tables, procedures for rare tasks) into separate files next to it and leave one line saying when to read each file (a plain path, not an @import: @imports are loaded at startup too). A procedure Claude follows step by step can become a skill instead.",
+          "Show me the before/after size (wc -c) and a short summary of what moved where."
+        ],
+        memory: [
+          "Keep every memory that is still true. Merge duplicates and near-duplicates, keep one short line per entry in the index, and fix entries that point to missing files.",
+          'Move memory files that are clearly outdated into an "archive" folder next to them (do not delete them) and drop their lines from the index; ask me when unsure.',
+          "Show me the before/after size of the index (wc -c)."
+        ],
+        allow: [
+          `Edit only the "permissions.allow" lists: keep the rest of each file as it is and keep it valid JSON (check it with jq . or node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))" < file).`,
+          'Add exactly the rules listed, nothing broader: no Bash(*), no rules for commands that delete, move, push, install, publish or download and run code (removing files, git push, sudo, curl \u2026 | sh and the like). "deny" rules always win over "allow", so do not touch existing deny rules.',
+          "Rules in a project's .claude/settings.local.json apply only in that project (and only once the folder is trusted); they are not committed."
+        ],
+        note: (file) => [
+          `Keep the additions to ${file} short: one line per item, no new sections besides the ones named, nothing else in the file changes.`
+        ],
+        agentModel: [
+          `A subagent's "model" field takes sonnet, opus, haiku, fable, inherit or a full model id; a model passed by the Agent call itself still wins over it.`,
+          "Do not change the agent's tools, prompt or description."
+        ]
+      },
+      uk: {
+        mcpRemove: (file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0437\u0430\u043F\u0438\u0441 MCP-\u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u043A\u043E\u043C\u0430\u043D\u0434\u043E\u044E "claude mcp remove" \u2014 \u0454\u0434\u0438\u043D\u0435 \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0435 \u0442\u0443\u0442 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F, \u0456 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u043A\u043E\u043F\u0456\u0457 ${file}; \u0443 \u0437\u0432\u0456\u0442\u0456 \u043D\u0430\u0432\u0435\u0434\u0438 JSON-\u043A\u043E\u043D\u0444\u0456\u0433\u0443\u0440\u0430\u0446\u0456\u044E \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E\u0433\u043E \u0441\u0435\u0440\u0432\u0435\u0440\u0430, \u0449\u043E\u0431 \u0439\u043E\u0433\u043E \u043C\u043E\u0436\u043D\u0430 \u0431\u0443\u043B\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438.`,
+        jq: "\u041A\u043E\u043C\u0430\u043D\u0434\u0438 \u043A\u043E\u043F\u0456\u044E\u044E\u0442\u044C JSON-\u043A\u043E\u043D\u0444\u0456\u0433\u0443\u0440\u0430\u0446\u0456\u044E \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0435\u0440\u0435\u0437 jq; \u044F\u043A\u0449\u043E jq \u043D\u0435\u043C\u0430\u0454 \u2014 \u0441\u043A\u043E\u043F\u0456\u044E\u0439 JSON \u0437 \u0444\u0430\u0439\u043B\u0443 \u0432\u0440\u0443\u0447\u043D\u0443.",
+        compress: [
+          "\u0417\u0431\u0435\u0440\u0435\u0436\u0438 \u043A\u043E\u0436\u043D\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u043E, \u0444\u0430\u043A\u0442 \u0456 \u0432\u043A\u0430\u0437\u0456\u0432\u043A\u0443: \u043F\u0440\u0438\u0431\u0435\u0440\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438, \xAB\u0432\u043E\u0434\u0443\xBB \u0439 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0435, \u043E\u0431'\u0454\u0434\u043D\u0430\u0439 \u0440\u043E\u0437\u0434\u0456\u043B\u0438, \u0449\u043E \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u044E\u0442\u044C\u0441\u044F, \u0432\u0456\u0434\u0434\u0430\u0432\u0430\u0439 \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u043C \u043F\u0443\u043D\u043A\u0442\u0430\u043C.",
+          "\u0422\u0435, \u0449\u043E \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u043B\u0438\u0448\u0435 \u0437\u0440\u0456\u0434\u043A\u0430 (\u0434\u043E\u0432\u0433\u0456 \u043F\u0440\u0438\u043A\u043B\u0430\u0434\u0438, \u0434\u043E\u0432\u0456\u0434\u043A\u043E\u0432\u0456 \u0442\u0430\u0431\u043B\u0438\u0446\u0456, \u043F\u0440\u043E\u0446\u0435\u0434\u0443\u0440\u0438 \u0434\u043B\u044F \u0440\u0456\u0434\u043A\u0456\u0441\u043D\u0438\u0445 \u0437\u0430\u0434\u0430\u0447), \u0432\u0438\u043D\u0435\u0441\u0438 \u0432 \u043E\u043A\u0440\u0435\u043C\u0456 \u0444\u0430\u0439\u043B\u0438 \u043F\u043E\u0440\u0443\u0447 \u0456 \u0437\u0430\u043B\u0438\u0448 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443, \u043A\u043E\u043B\u0438 \u0447\u0438\u0442\u0430\u0442\u0438 \u043A\u043E\u0436\u0435\u043D \u0444\u0430\u0439\u043B (\u043F\u0440\u043E\u0441\u0442\u0438\u0439 \u0448\u043B\u044F\u0445, \u043D\u0435 @import: @import \u0442\u0435\u0436 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456). \u041F\u0440\u043E\u0446\u0435\u0434\u0443\u0440\u0443, \u044F\u043A\u0443 Claude \u0432\u0438\u043A\u043E\u043D\u0443\u0454 \u043A\u0440\u043E\u043A \u0437\u0430 \u043A\u0440\u043E\u043A\u043E\u043C, \u043C\u043E\u0436\u043D\u0430 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u0441\u043A\u0456\u043B\u043E\u043C.",
+          "\u041F\u043E\u043A\u0430\u0436\u0438 \u0440\u043E\u0437\u043C\u0456\u0440 \u0434\u043E \u0439 \u043F\u0456\u0441\u043B\u044F (wc -c) \u0456 \u043A\u043E\u0440\u043E\u0442\u043A\u043E \u2014 \u0449\u043E \u043A\u0443\u0434\u0438 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E."
+        ],
+        memory: [
+          "\u0417\u0431\u0435\u0440\u0435\u0436\u0438 \u043A\u043E\u0436\u0435\u043D \u0441\u043F\u043E\u0433\u0430\u0434, \u0449\u043E \u0434\u043E\u0441\u0456 \u043F\u0440\u0430\u0432\u0434\u0438\u0432\u0438\u0439. \u041E\u0431'\u0454\u0434\u043D\u0430\u0439 \u0434\u0443\u0431\u043B\u0456\u043A\u0430\u0442\u0438 \u0439 \u043C\u0430\u0439\u0436\u0435 \u0434\u0443\u0431\u043B\u0456\u043A\u0430\u0442\u0438, \u043B\u0438\u0448\u0438 \u0432 \u0456\u043D\u0434\u0435\u043A\u0441\u0456 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443 \u043D\u0430 \u0437\u0430\u043F\u0438\u0441, \u0432\u0438\u043F\u0440\u0430\u0432 \u0437\u0430\u043F\u0438\u0441\u0438, \u0449\u043E \u0432\u043A\u0430\u0437\u0443\u044E\u0442\u044C \u043D\u0430 \u0432\u0456\u0434\u0441\u0443\u0442\u043D\u0456 \u0444\u0430\u0439\u043B\u0438.",
+          `\u042F\u0432\u043D\u043E \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0444\u0430\u0439\u043B\u0438 \u043F\u0430\u043C'\u044F\u0442\u0456 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0438 \u0432 \u0442\u0435\u043A\u0443 "archive" \u043F\u043E\u0440\u0443\u0447 (\u043D\u0435 \u0432\u0438\u0434\u0430\u043B\u044F\u0439) \u0456 \u043F\u0440\u0438\u0431\u0435\u0440\u0438 \u0457\u0445\u043D\u0456 \u0440\u044F\u0434\u043A\u0438 \u0437 \u0456\u043D\u0434\u0435\u043A\u0441\u0443; \u044F\u043A\u0449\u043E \u0441\u0443\u043C\u043D\u0456\u0432\u0430\u0454\u0448\u0441\u044F \u2014 \u0441\u043F\u0438\u0442\u0430\u0439 \u043C\u0435\u043D\u0435.`,
+          "\u041F\u043E\u043A\u0430\u0436\u0438 \u0440\u043E\u0437\u043C\u0456\u0440 \u0456\u043D\u0434\u0435\u043A\u0441\u0443 \u0434\u043E \u0439 \u043F\u0456\u0441\u043B\u044F (wc -c)."
+        ],
+        allow: [
+          `\u0417\u043C\u0456\u043D\u044E\u0439 \u043B\u0438\u0448\u0435 \u0441\u043F\u0438\u0441\u043A\u0438 "permissions.allow": \u0440\u0435\u0448\u0442\u0443 \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0443 \u043B\u0438\u0448\u0438 \u044F\u043A \u0454, JSON \u043C\u0430\u0454 \u043B\u0438\u0448\u0438\u0442\u0438\u0441\u044F \u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u043C (\u043F\u0435\u0440\u0435\u0432\u0456\u0440 \u0447\u0435\u0440\u0435\u0437 jq . \u0430\u0431\u043E node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))" < \u0444\u0430\u0439\u043B).`,
+          '\u0414\u043E\u0434\u0430\u0439 \u0440\u0456\u0432\u043D\u043E \u043F\u0435\u0440\u0435\u043B\u0456\u0447\u0435\u043D\u0456 \u043F\u0440\u0430\u0432\u0438\u043B\u0430, \u043D\u0456\u0447\u043E\u0433\u043E \u0448\u0438\u0440\u0448\u043E\u0433\u043E: \u0436\u043E\u0434\u043D\u043E\u0433\u043E Bash(*), \u0436\u043E\u0434\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u0438\u043B \u0434\u043B\u044F \u043A\u043E\u043C\u0430\u043D\u0434, \u0449\u043E \u0432\u0438\u0434\u0430\u043B\u044F\u044E\u0442\u044C, \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u044F\u0442\u044C, \u043F\u0443\u0448\u0430\u0442\u044C, \u0432\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u044E\u044E\u0442\u044C, \u043F\u0443\u0431\u043B\u0456\u043A\u0443\u044E\u0442\u044C \u0430\u0431\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u044E\u0442\u044C \u0456 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u044C \u043A\u043E\u0434 (\u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F \u0444\u0430\u0439\u043B\u0456\u0432, git push, sudo, curl \u2026 | sh \u0442\u043E\u0449\u043E). \u041F\u0440\u0430\u0432\u0438\u043B\u0430 "deny" \u0437\u0430\u0432\u0436\u0434\u0438 \u0441\u0438\u043B\u044C\u043D\u0456\u0448\u0456 \u0437\u0430 "allow", \u0442\u043E\u0436 \u043D\u0430\u044F\u0432\u043D\u0438\u0445 deny \u043D\u0435 \u0447\u0456\u043F\u0430\u0439.',
+          "\u041F\u0440\u0430\u0432\u0438\u043B\u0430 \u0432 .claude/settings.local.json \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0434\u0456\u044E\u0442\u044C \u043B\u0438\u0448\u0435 \u0432 \u0446\u044C\u043E\u043C\u0443 \u043F\u0440\u043E\u0454\u043A\u0442\u0456 (\u0456 \u043B\u0438\u0448\u0435 \u043A\u043E\u043B\u0438 \u0442\u0435\u0446\u0456 \u0434\u043E\u0432\u0456\u0440\u044F\u044E\u0442\u044C); \u0457\u0445 \u043D\u0435 \u043A\u043E\u043C\u0456\u0442\u044F\u0442\u044C."
+        ],
+        note: (file) => [
+          `\u0414\u043E\u0434\u0430\u0432\u0430\u043D\u043D\u044F \u0432 ${file} \u2014 \u043A\u043E\u0440\u043E\u0442\u043A\u043E: \u043E\u0434\u0438\u043D \u0440\u044F\u0434\u043E\u043A \u043D\u0430 \u043F\u0443\u043D\u043A\u0442, \u0436\u043E\u0434\u043D\u0438\u0445 \u043D\u043E\u0432\u0438\u0445 \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432, \u043A\u0440\u0456\u043C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0445, \u0440\u0435\u0448\u0442\u0430 \u0444\u0430\u0439\u043B\u0443 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F.`
+        ],
+        agentModel: [
+          '\u041F\u043E\u043B\u0435 "model" \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 sonnet, opus, haiku, fable, inherit \u0430\u0431\u043E \u043F\u043E\u0432\u043D\u0438\u0439 id \u043C\u043E\u0434\u0435\u043B\u0456; \u043C\u043E\u0434\u0435\u043B\u044C, \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0430 \u0441\u0430\u043C\u0438\u043C \u0432\u0438\u043A\u043B\u0438\u043A\u043E\u043C Agent, \u0443\u0441\u0435 \u043E\u0434\u043D\u043E \u043C\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443.',
+          "\u041D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438, \u043F\u0440\u043E\u043C\u043F\u0442 \u0447\u0438 \u043E\u043F\u0438\u0441 \u0430\u0433\u0435\u043D\u0442\u0430."
+        ]
+      }
+    };
+    jqGet = (name, file, dirVar = false) => `"$(jq -c${dirVar ? ' --arg d "$PWD"' : ""} --arg n ${shq(name)} '${dirVar ? ".projects[$d].mcpServers[$n]" : ".mcpServers[$n]"}' ${file})"`;
+  }
+});
+
 // server/analytics.ts
 function parseRange(q2) {
   const re = /^\d{4}-\d{2}-\d{2}$/;
@@ -4430,7 +4745,7 @@ function attribution(store2, range, lang = "en") {
       void k;
     }
     const sub = /* @__PURE__ */ new Map();
-    const startup = new Rows();
+    const startup2 = new Rows();
     const startupSessions = /* @__PURE__ */ new Map();
     for (const { s } of startupBySession(ctx, range)) {
       if (s.agentId) {
@@ -4448,7 +4763,7 @@ function attribution(store2, range, lang = "en") {
         sub.set(type, a);
       }
       for (const [label, chars] of Object.entries(s.startup)) {
-        const r = startup.get(label);
+        const r = startup2.get(label);
         const tok = estTokens(chars);
         if (s.agentId) {
           r.extra.subagentTokens = (r.extra.subagentTokens ?? 0) + tok;
@@ -4470,7 +4785,7 @@ function attribution(store2, range, lang = "en") {
       r.extra.avgDurationMs = Math.round(a.dur / a.n);
       r.extra.maxDepth = a.maxDepth;
     }
-    for (const r of startup.m.values()) {
+    for (const r of startup2.m.values()) {
       r.extra.perSession = r.calls ? Math.round(r.t[0] / r.calls) : 0;
       if (r.extra.subagentRuns) r.extra.perSubagent = Math.round((r.extra.subagentTokens ?? 0) / r.extra.subagentRuns);
       r.t[0] += r.extra.subagentTokens ?? 0;
@@ -4483,7 +4798,7 @@ function attribution(store2, range, lang = "en") {
       mcpTools: mcpTools.rows(),
       tools: tools.rows((k) => k, "calls"),
       subagentTypes: subTypes.rows(),
-      startupContext: startup.rows((k) => startupLabel(k, lang)).map((r) => {
+      startupContext: startup2.rows((k) => startupLabel(k, lang)).map((r) => {
         r.extra = { ...r.extra, kind: startupKind(r.key) };
         if (r.key.startsWith("hook:plugin:")) r.group = r.key.slice("hook:plugin:".length);
         return r;
@@ -4605,627 +4920,6 @@ var init_analytics = __esm({
       }
     };
     memo3 = /* @__PURE__ */ new Map();
-  }
-});
-
-// server/lines.ts
-import fs11 from "node:fs/promises";
-function classifyPrefix(head) {
-  if (head[0] !== 123 || head[1] !== 34) return null;
-  const p = head.subarray(0, 24).toString("latin1");
-  if (p.startsWith('{"type":"api-request') || p.startsWith('{"type":"file-history-')) return "skip";
-  return null;
-}
-async function readLines(file, start, sink, maxBytes = Infinity) {
-  const fh = await fs11.open(file, "r");
-  try {
-    const buf = Buffer.allocUnsafe(CHUNK);
-    let pos = start;
-    let consumed = start;
-    let carry = [];
-    let carryLen = 0;
-    let skipping = null;
-    let skipLen = 0;
-    let decided = false;
-    const limit = start + maxBytes;
-    while (pos < limit) {
-      const { bytesRead: n } = await fh.read(buf, 0, Math.min(CHUNK, limit - pos), pos);
-      if (n === 0) break;
-      const view = buf.subarray(0, n);
-      let i = 0;
-      while (i < n) {
-        const nl = view.indexOf(10, i);
-        if (skipping) {
-          if (nl === -1) {
-            skipLen += n - i;
-            i = n;
-            break;
-          }
-          skipLen += nl - i;
-          sink.skipped(skipping, skipLen);
-          skipping = null;
-          skipLen = 0;
-          i = nl + 1;
-          consumed = pos + i;
-          continue;
-        }
-        if (nl === -1) {
-          const piece = Buffer.from(view.subarray(i, n));
-          carry.push(piece);
-          carryLen += piece.length;
-          if (!decided && carryLen >= HEAD) {
-            decided = true;
-            const head = carry.length === 1 ? carry[0] : Buffer.concat(carry);
-            const k2 = classifyPrefix(head);
-            if (k2) {
-              skipping = k2;
-              skipLen = carryLen;
-              carry = [];
-              carryLen = 0;
-              decided = false;
-            }
-          }
-          i = n;
-          break;
-        }
-        let line;
-        if (carry.length) {
-          carry.push(view.subarray(i, nl));
-          line = Buffer.concat(carry);
-          carry = [];
-          carryLen = 0;
-          decided = false;
-        } else {
-          line = view.subarray(i, nl);
-        }
-        i = nl + 1;
-        consumed = pos + i;
-        if (line.length === 0) continue;
-        const k = classifyPrefix(line);
-        if (k) sink.skipped(k, line.length);
-        else sink.line(line);
-      }
-      pos += n;
-    }
-    return consumed;
-  } finally {
-    await fh.close();
-  }
-}
-function parseLine(line) {
-  const cut = line.length > 4096 ? line.indexOf(TUR) : -1;
-  if (cut > 0) {
-    try {
-      const o = JSON.parse(line.toString("utf8", 0, cut) + "}");
-      if (o && o.message) return o;
-    } catch {
-    }
-  }
-  try {
-    return JSON.parse(line.toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-function stringAt(buf, at) {
-  const end = buf.indexOf(34, at);
-  return end > at ? buf.toString("latin1", at, end) : null;
-}
-var HEAD, CHUNK, TUR, SIDECHAIN;
-var init_lines = __esm({
-  "server/lines.ts"() {
-    "use strict";
-    HEAD = 240;
-    CHUNK = 4 * 1024 * 1024;
-    TUR = Buffer.from(',"toolUseResult":');
-    SIDECHAIN = Buffer.from('"isSidechain":true');
-  }
-});
-
-// server/changes.ts
-import fs12 from "node:fs/promises";
-import os3 from "node:os";
-import path11 from "node:path";
-function splitLines(s) {
-  if (typeof s !== "string" || s === "") return [];
-  const out = s.split("\n");
-  if (out[out.length - 1] === "") out.pop();
-  return out;
-}
-function diffOps(a, b) {
-  let p = 0;
-  while (p < a.length && p < b.length && a[p] === b[p]) p++;
-  let s = 0;
-  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-  const am = a.slice(p, a.length - s);
-  const bm = b.slice(p, b.length - s);
-  const mid = [];
-  if (am.length && bm.length && am.length * bm.length <= CHANGE_LIMITS.lcsCells) {
-    const n = am.length, m = bm.length;
-    const w = m + 1;
-    const L = new Uint32Array((n + 1) * w);
-    for (let i2 = n - 1; i2 >= 0; i2--) {
-      for (let j2 = m - 1; j2 >= 0; j2--) {
-        L[i2 * w + j2] = am[i2] === bm[j2] ? L[(i2 + 1) * w + j2 + 1] + 1 : Math.max(L[(i2 + 1) * w + j2], L[i2 * w + j2 + 1]);
-      }
-    }
-    let i = 0, j = 0;
-    while (i < n && j < m) {
-      if (am[i] === bm[j]) {
-        mid.push(" " + am[i]);
-        i++;
-        j++;
-      } else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) mid.push("-" + am[i++]);
-      else mid.push("+" + bm[j++]);
-    }
-    while (i < n) mid.push("-" + am[i++]);
-    while (j < m) mid.push("+" + bm[j++]);
-  } else {
-    for (const x of am) mid.push("-" + x);
-    for (const x of bm) mid.push("+" + x);
-  }
-  return [...a.slice(0, p).map((x) => " " + x), ...mid, ...a.slice(a.length - s).map((x) => " " + x)];
-}
-function lineDiff(oldText, newText) {
-  const ops = diffOps(splitLines(oldText), splitLines(newText));
-  let added = 0, removed = 0, first2 = -1, last = -1;
-  ops.forEach((o, i) => {
-    if (o[0] === " ") return;
-    if (o[0] === "+") added++;
-    else removed++;
-    if (first2 < 0) first2 = i;
-    last = i;
-  });
-  const view = first2 < 0 ? [] : ops.slice(Math.max(0, first2 - 2), last + 3);
-  const max = CHANGE_LIMITS.linesPerHunk;
-  return { added, removed, lines: view.slice(0, max).map(clip), more: Math.max(0, view.length - max) };
-}
-function changeOf(name, input, ts) {
-  if (!CHANGE_TOOLS.has(name) || !input || typeof input !== "object") return null;
-  const p = name === "NotebookEdit" ? input.notebook_path : input.file_path;
-  if (typeof p !== "string" || !p) return null;
-  const max = CHANGE_LIMITS.linesPerHunk;
-  if (name === "Write") {
-    const lines = splitLines(input.content);
-    return { path: p, added: lines.length, removed: 0, write: true, hunks: [{ ts, tool: "Write", lines: lines.slice(0, max).map((x) => clip("+" + x)), more: Math.max(0, lines.length - max) }] };
-  }
-  if (name === "NotebookEdit") {
-    const mode = typeof input.edit_mode === "string" ? input.edit_mode : "replace";
-    const lines = mode === "delete" ? [] : splitLines(input.new_source);
-    return { path: p, added: lines.length, removed: 0, write: false, hunks: [{ ts, tool: "NotebookEdit", mode, lines: lines.slice(0, max).map((x) => clip("+" + x)), more: Math.max(0, lines.length - max) }] };
-  }
-  const edits = name === "MultiEdit" ? Array.isArray(input.edits) ? input.edits : [] : [input];
-  let added = 0, removed = 0;
-  const hunks = [];
-  for (const e of edits) {
-    if (!e || typeof e !== "object") continue;
-    const d = lineDiff(e.old_string, e.new_string);
-    added += d.added;
-    removed += d.removed;
-    const h = { ts, tool: name, lines: d.lines, more: d.more };
-    if (e.replace_all === true) h.replaceAll = true;
-    hunks.push(h);
-  }
-  return { path: p, added, removed, hunks, write: false };
-}
-function relPath(abs, cwd, home = os3.homedir()) {
-  if (!path11.isAbsolute(abs)) return abs;
-  const norm = path11.normalize(abs);
-  if (cwd) {
-    const c = path11.normalize(cwd).replace(/\/+$/, "");
-    if (norm === c) return path11.basename(norm);
-    if (norm.startsWith(c + "/")) return norm.slice(c.length + 1);
-  }
-  if (home && norm.startsWith(home.replace(/\/+$/, "") + "/")) {
-    const rest = norm.slice(home.replace(/\/+$/, "").length + 1);
-    const parts2 = rest.split("/");
-    return parts2.length > 4 ? `~/\u2026/${parts2.slice(-3).join("/")}` : `~/${rest}`;
-  }
-  const parts = norm.split("/").filter(Boolean);
-  return parts.length > 3 ? `\u2026/${parts.slice(-3).join("/")}` : norm;
-}
-function mergeAccs(list) {
-  const out = /* @__PURE__ */ new Map();
-  for (const { agentId, files } of list) {
-    for (const f of files.values()) {
-      const m = out.get(f.abs);
-      if (!m) {
-        out.set(f.abs, { ...f, hunks: [...f.hunks], agents: f.edits || f.failed ? [agentId] : [] });
-        continue;
-      }
-      m.added += f.added;
-      m.removed += f.removed;
-      m.edits += f.edits;
-      m.failed += f.failed;
-      m.reads += f.reads;
-      m.lastTs = Math.max(m.lastTs, f.lastTs);
-      m.write = m.write === "created" || f.write === "created" ? "created" : m.write ?? f.write;
-      m.hunks.push(...f.hunks);
-      m.hunksDropped += f.hunksDropped;
-      if (f.edits || f.failed) m.agents.push(agentId);
-    }
-  }
-  for (const m of out.values()) {
-    m.hunks.sort((a, b) => a.ts - b.ts);
-    if (m.hunks.length > CHANGE_LIMITS.hunksPerFile) {
-      const drop = m.hunks.length - CHANGE_LIMITS.hunksPerFile;
-      m.hunks.splice(0, drop);
-      m.hunksDropped += drop;
-    }
-  }
-  return out;
-}
-function buildChanges(files, steps, stepsTotal, meta) {
-  const changed = [];
-  const reads = [];
-  let readsTotal = 0;
-  const totals = { files: 0, added: 0, removed: 0, edits: 0, failed: 0 };
-  for (const f of files) {
-    const rel = relPath(f.abs, meta.cwd, meta.home);
-    if (f.edits || f.failed) {
-      const c = {
-        path: rel,
-        name: path11.basename(f.abs),
-        added: f.added,
-        removed: f.removed,
-        edits: f.edits,
-        failed: f.failed,
-        reads: f.reads,
-        lastTs: f.lastTs,
-        write: f.write,
-        hunks: f.hunks.map((h) => ({ ...h, lines: [...h.lines] }))
-      };
-      if (f.hunksDropped) c.hunksDropped = f.hunksDropped;
-      if (f.agents?.length) c.agents = [...f.agents];
-      changed.push(c);
-      totals.failed += f.failed;
-      if (f.edits) {
-        totals.files++;
-        totals.added += f.added;
-        totals.removed += f.removed;
-        totals.edits += f.edits;
-      }
-    } else if (f.reads) {
-      readsTotal++;
-      reads.push({ path: rel, name: path11.basename(f.abs), count: f.reads, lastTs: f.lastTs });
-    }
-  }
-  changed.sort((a, b) => Number(b.edits > 0) - Number(a.edits > 0) || b.lastTs - a.lastTs || a.path.localeCompare(b.path));
-  reads.sort((a, b) => b.lastTs - a.lastTs || a.path.localeCompare(b.path));
-  return {
-    sessionId: meta.sessionId,
-    agentId: meta.agentId,
-    cwd: meta.cwd,
-    files: changed.slice(0, CHANGE_LIMITS.files),
-    filesTotal: changed.length,
-    reads: reads.slice(0, CHANGE_LIMITS.reads),
-    readsTotal,
-    totals,
-    steps: steps.slice(-CHANGE_LIMITS.steps).map((s) => ({ ...s })),
-    stepsTotal,
-    generatedAt: meta.now ?? Date.now()
-  };
-}
-async function sinkFor(f) {
-  let st;
-  try {
-    st = await fs12.stat(f.path);
-  } catch {
-    return null;
-  }
-  let hit = cache2.get(f.path);
-  if (hit && st.size < hit.size) hit = void 0;
-  if (!hit) hit = { offset: 0, mtimeMs: 0, size: 0, sink: new ChangesSink(f.agentId === null) };
-  if (st.size !== hit.offset) {
-    try {
-      hit.offset = await readLines(f.path, hit.offset, hit.sink);
-    } catch {
-      return null;
-    }
-  }
-  hit.size = st.size;
-  hit.mtimeMs = st.mtimeMs;
-  cache2.delete(f.path);
-  cache2.set(f.path, hit);
-  if (cache2.size > CACHE_MAX) cache2.delete(cache2.keys().next().value);
-  return hit.sink;
-}
-async function agentChanges(files, sessionId, agentId, opts = {}) {
-  if (!files.length) return null;
-  const missing = opts.isMissing ?? (() => false);
-  const main = files.find((f2) => f2.agentId === null) ?? null;
-  const baseCwd = main?.cwd ?? files[0].cwd ?? null;
-  const meta = { sessionId, agentId, now: opts.now, home: opts.home };
-  if (agentId === "all") {
-    const list = [];
-    let any = false;
-    for (const f2 of files) {
-      if (missing(f2.path)) continue;
-      const sink2 = await sinkFor(f2);
-      if (!sink2) continue;
-      any = true;
-      list.push({ agentId: f2.agentId ?? "main", files: sink2.files });
-    }
-    const out = buildChanges(mergeAccs(list).values(), [], 0, { ...meta, cwd: baseCwd });
-    if (!any) out.archived = true;
-    return out;
-  }
-  const f = files.find((x) => agentId === "main" ? x.agentId === null : x.agentId === agentId);
-  if (!f) return null;
-  const cwd = f.cwd ?? baseCwd;
-  const sink = missing(f.path) ? null : await sinkFor(f);
-  if (!sink) {
-    const out = buildChanges([], [], 0, { ...meta, cwd });
-    out.archived = true;
-    return out;
-  }
-  return buildChanges(sink.files.values(), sink.steps, sink.stepsTotal, { ...meta, cwd });
-}
-async function sessionAgentChanges(store2, sessionId, agentId) {
-  return agentChanges(store2.sessionFiles(sessionId), sessionId, agentId, { isMissing: (p) => store2.isMissing(p) });
-}
-var CHANGE_LIMITS, CHANGE_TOOLS, TOOL_USE_ID, IS_ERROR, TIMESTAMP, TUR2, ASSISTANT, clip, ChangesSink, cache2, CACHE_MAX;
-var init_changes = __esm({
-  "server/changes.ts"() {
-    "use strict";
-    init_lines();
-    init_util();
-    CHANGE_LIMITS = {
-      /** Steps kept per transcript (newest). */
-      steps: 200,
-      /** Diff previews kept per file (newest). */
-      hunksPerFile: 8,
-      /** Lines per diff preview. */
-      linesPerHunk: 40,
-      /** Characters per previewed line. */
-      lineChars: 200,
-      /** Files returned (newest first). */
-      files: 300,
-      /** Read-only files returned. */
-      reads: 30,
-      /** Calls waiting for their result (a transcript cut short never resolves some). */
-      pending: 2e3,
-      /** Largest old × new middle (in lines) that gets an exact LCS; bigger edits count every line. */
-      lcsCells: 25e4,
-      /** A result line shorter than this is JSON-parsed; longer ones are byte-scanned. */
-      parseResultBelow: 64 * 1024
-    };
-    CHANGE_TOOLS = /* @__PURE__ */ new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
-    TOOL_USE_ID = Buffer.from('"tool_use_id":"');
-    IS_ERROR = Buffer.from('"is_error":true');
-    TIMESTAMP = Buffer.from('"timestamp":"');
-    TUR2 = Buffer.from(',"toolUseResult":');
-    ASSISTANT = Buffer.from('"type":"assistant"');
-    clip = (s) => s.length > CHANGE_LIMITS.lineChars ? s.slice(0, CHANGE_LIMITS.lineChars - 1) + "\u2026" : s;
-    ChangesSink = class {
-      constructor(isMain) {
-        this.isMain = isMain;
-      }
-      isMain;
-      files = /* @__PURE__ */ new Map();
-      steps = [];
-      stepsTotal = 0;
-      lastTs = 0;
-      pend = /* @__PURE__ */ new Map();
-      skipped() {
-      }
-      file(abs) {
-        let f = this.files.get(abs);
-        if (!f) this.files.set(abs, f = { abs, added: 0, removed: 0, edits: 0, failed: 0, reads: 0, lastTs: 0, write: null, hunks: [], hunksDropped: 0 });
-        return f;
-      }
-      step(s) {
-        this.stepsTotal++;
-        this.steps.push(s);
-        if (this.steps.length > CHANGE_LIMITS.steps * 2) this.steps = this.steps.slice(-CHANGE_LIMITS.steps);
-      }
-      line(buf) {
-        const head = buf.toString("latin1", 0, Math.min(buf.length, 120));
-        const lead = /^\{"type":"([\w-]+)"/.exec(head)?.[1];
-        if (lead && lead !== "user" && lead !== "assistant") return;
-        if (this.isMain && buf.subarray(0, 1024).indexOf(SIDECHAIN) >= 0) return;
-        const cut = buf.indexOf(TUR2);
-        const isAssistant = (cut >= 0 ? buf.subarray(0, cut) : buf).indexOf(ASSISTANT) >= 0;
-        if (!isAssistant) {
-          if (buf.indexOf(TOOL_USE_ID) >= 0) this.results(buf);
-          return;
-        }
-        const d = parseLine(buf);
-        if (!d || d.type !== "assistant" || !d.message) return;
-        if (this.isMain && d.isSidechain === true) return;
-        const msg = d.message;
-        if (msg.model === "<synthetic>") return;
-        const ts = parseTs(d.timestamp) ?? this.lastTs;
-        if (ts) this.lastTs = Math.max(this.lastTs, ts);
-        for (const b of Array.isArray(msg.content) ? msg.content : []) {
-          if (b?.type === "tool_use") {
-            const id = b.id ? String(b.id) : "";
-            if (id && this.pend.has(id)) continue;
-            const name = String(b.name ?? "");
-            const inp = b.input && typeof b.input === "object" ? b.input : {};
-            const spawn = name === "Agent" || name === "Task";
-            const label = spawn && inp.description ? `${toolLabel(name, inp)}: ${trimText(String(inp.description), 60)}` : toolLabel(name, inp);
-            const step = { ts, kind: spawn ? "spawn" : "tool", tool: name, label, status: "pending" };
-            this.step(step);
-            if (!id) continue;
-            const read = name === "Read" && typeof inp.file_path === "string" ? inp.file_path : null;
-            this.pend.set(id, { ts, name, step, change: changeOf(name, inp, ts), read });
-            if (this.pend.size > CHANGE_LIMITS.pending) this.pend.delete(this.pend.keys().next().value);
-          } else if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) {
-            this.step({ ts, kind: "text", label: trimText(b.text, 160) });
-          }
-        }
-      }
-      /** A user record with tool results: which calls finished, and whether they failed. */
-      results(buf) {
-        const turAt = buf.indexOf(TUR2);
-        const end = turAt >= 0 ? turAt : buf.length;
-        let found = [];
-        let ts = null;
-        if (buf.length < CHANGE_LIMITS.parseResultBelow) {
-          const d = parseLine(buf);
-          if (!d || d.type !== "user" || !Array.isArray(d.message?.content)) return;
-          if (this.isMain && d.isSidechain === true) return;
-          ts = parseTs(d.timestamp);
-          found = d.message.content.filter((x) => x?.type === "tool_result" && x.tool_use_id).map((x) => ({ id: String(x.tool_use_id), error: x.is_error === true }));
-        } else {
-          const at = buf.indexOf(TIMESTAMP);
-          ts = at >= 0 ? parseTs(stringAt(buf, at + TIMESTAMP.length)) : null;
-          const ids = [];
-          for (let i = buf.indexOf(TOOL_USE_ID); i >= 0 && i < end; i = buf.indexOf(TOOL_USE_ID, i + 1)) {
-            const id = stringAt(buf, i + TOOL_USE_ID.length);
-            if (id) ids.push({ id, at: i });
-          }
-          const errs = [];
-          for (let i = buf.indexOf(IS_ERROR); i >= 0 && i < end; i = buf.indexOf(IS_ERROR, i + 1)) errs.push(i);
-          found = ids.map((x, k) => ({
-            id: x.id,
-            error: ids.length === 1 ? errs.length > 0 : errs.some((e) => e > x.at && e < (ids[k + 1]?.at ?? end))
-          }));
-        }
-        if (!found.length) return;
-        ts ??= this.lastTs;
-        if (ts) this.lastTs = Math.max(this.lastTs, ts);
-        let kind = null;
-        if (turAt >= 0) {
-          const tail = buf.toString("latin1", turAt + TUR2.length, Math.min(buf.length, turAt + TUR2.length + 40));
-          kind = tail.startsWith('{"type":"create"') ? "created" : tail.startsWith('{"type":"update"') ? "overwritten" : null;
-        }
-        for (const r of found) {
-          const p = this.pend.get(r.id);
-          if (!p) continue;
-          this.pend.delete(r.id);
-          p.step.status = r.error ? "error" : "ok";
-          if (ts) p.step.endTs = ts;
-          if (p.change) {
-            const f = this.file(p.change.path);
-            if (r.error) {
-              f.failed++;
-              if (!f.edits) f.lastTs = Math.max(f.lastTs, ts || p.ts);
-              continue;
-            }
-            f.added += p.change.added;
-            f.removed += p.change.removed;
-            f.edits++;
-            f.lastTs = Math.max(f.lastTs, ts || p.ts);
-            if (p.change.write) f.write = found.length === 1 && kind ? kind : f.write ?? "written";
-            for (const h of p.change.hunks) f.hunks.push(h);
-            if (f.hunks.length > CHANGE_LIMITS.hunksPerFile) {
-              const drop = f.hunks.length - CHANGE_LIMITS.hunksPerFile;
-              f.hunks.splice(0, drop);
-              f.hunksDropped += drop;
-            }
-          } else if (p.read && !r.error) {
-            const f = this.file(p.read);
-            f.reads++;
-            f.lastTs = Math.max(f.lastTs, ts || p.ts);
-          }
-        }
-      }
-    };
-    cache2 = /* @__PURE__ */ new Map();
-    CACHE_MAX = 32;
-  }
-});
-
-// server/http.ts
-import fs13 from "node:fs";
-import path12 from "node:path";
-function json(res, code, body) {
-  const s = JSON.stringify(body);
-  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-  res.end(s);
-}
-function readBody(req, limit = 2e6) {
-  return new Promise((resolve, reject) => {
-    let n = 0;
-    const chunks = [];
-    req.on("data", (c) => {
-      n += c.length;
-      if (n > limit) {
-        reject(new Error(errorText("en").tooLarge));
-        req.destroy();
-      } else chunks.push(c);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
-function localHost(req) {
-  const h = req.headers.host;
-  if (!h) return true;
-  return LOCAL_NAMES.has(h.replace(/:\d+$/, "").toLowerCase());
-}
-function localOrigin(req) {
-  const o = req.headers.origin;
-  if (!o) return true;
-  try {
-    return LOCAL_NAMES.has(new URL(o).hostname);
-  } catch {
-    return false;
-  }
-}
-function decode(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return null;
-  }
-}
-function serveStatic(res, dir, urlPath) {
-  const safe = path12.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
-  let file = path12.join(dir, safe);
-  if (!file.startsWith(dir) || !fs13.existsSync(file) || fs13.statSync(file).isDirectory()) file = path12.join(dir, "index.html");
-  if (!fs13.existsSync(file)) {
-    res.writeHead(404);
-    res.end("dist is not built: run pnpm build");
-    return;
-  }
-  res.writeHead(200, { "content-type": MIME[path12.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
-  fs13.createReadStream(file).pipe(res);
-}
-var LOCAL_NAMES, isJson, MIME;
-var init_http = __esm({
-  "server/http.ts"() {
-    "use strict";
-    init_i18n();
-    LOCAL_NAMES = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
-    isJson = (req) => String(req.headers["content-type"] ?? "").includes("application/json");
-    MIME = {
-      ".html": "text/html; charset=utf-8",
-      ".js": "text/javascript; charset=utf-8",
-      ".css": "text/css; charset=utf-8",
-      ".svg": "image/svg+xml",
-      ".png": "image/png",
-      ".jpg": "image/jpeg",
-      ".woff2": "font/woff2",
-      ".json": "application/json",
-      ".ico": "image/x-icon",
-      ".webp": "image/webp"
-    };
-  }
-});
-
-// shared/insights.ts
-function homePage(ins) {
-  return ins.pages?.[0] ?? null;
-}
-function bySavings(a, b) {
-  return (b.estSavingTokens ?? 0) - (a.estSavingTokens ?? 0) || (b.saving?.waitMs ?? 0) - (a.saving?.waitMs ?? 0) || SEV_RANK[a.severity] - SEV_RANK[b.severity] || a.id.localeCompare(b.id);
-}
-function pickOverview(list, n = OVERVIEW_MAX * 4) {
-  return list.filter((i) => {
-    const home = homePage(i);
-    if (!home || home === "limits" || home === "session" || home === "overview") return false;
-    return (i.estSavingTokens ?? 0) > 0 || (i.saving?.waitMs ?? 0) > 0 || i.severity !== "info";
-  }).sort(bySavings).slice(0, n);
-}
-var SEV_RANK, OVERVIEW_MAX;
-var init_insights = __esm({
-  "shared/insights.ts"() {
-    "use strict";
-    SEV_RANK = { high: 0, warn: 1, info: 2 };
-    OVERVIEW_MAX = 3;
   }
 });
 
@@ -6100,9 +5794,9 @@ function uk() {
   };
 }
 function insightText(lang) {
-  return cache3[lang] ??= lang === "uk" ? uk() : en();
+  return cache2[lang] ??= lang === "uk" ? uk() : en();
 }
-var pct, when, pp, cache3;
+var pct, when, pp, cache2;
 var init_insights_text = __esm({
   "server/insights-text.ts"() {
     "use strict";
@@ -6117,20 +5811,20 @@ var init_insights_text = __esm({
       const v = x < 10 ? x.toFixed(1) : String(Math.round(x));
       return lang === "uk" ? v.replace(".", ",") : v;
     };
-    cache3 = {};
+    cache2 = {};
   }
 });
 
 // server/mcp-config.ts
-import fs14 from "node:fs";
-import path13 from "node:path";
+import fs11 from "node:fs";
+import path11 from "node:path";
 function mcpNamesFrom(j) {
   const o = j && typeof j === "object" ? j : {};
   const local = {};
   const projects = o.projects && typeof o.projects === "object" ? o.projects : {};
   for (const [dir, p] of Object.entries(projects)) {
     const n = names2(p?.mcpServers);
-    if (n.length && path13.isAbsolute(dir)) local[dir] = n;
+    if (n.length && path11.isAbsolute(dir)) local[dir] = n;
   }
   return { user: names2(o.mcpServers), local };
 }
@@ -6138,27 +5832,27 @@ function readClaudeJson(files) {
   for (const file of files) {
     let st;
     try {
-      st = fs14.statSync(file);
+      st = fs11.statSync(file);
     } catch {
       continue;
     }
-    if (cache4 && cache4.file === file && cache4.mtime === st.mtimeMs && cache4.size === st.size) return cache4.v;
+    if (cache3 && cache3.file === file && cache3.mtime === st.mtimeMs && cache3.size === st.size) return cache3.v;
     try {
-      const v = mcpNamesFrom(JSON.parse(fs14.readFileSync(file, "utf8")));
-      cache4 = { file, mtime: st.mtimeMs, size: st.size, v };
+      const v = mcpNamesFrom(JSON.parse(fs11.readFileSync(file, "utf8")));
+      cache3 = { file, mtime: st.mtimeMs, size: st.size, v };
       return v;
     } catch {
-      if (cache4 && cache4.file === file) return cache4.v;
+      if (cache3 && cache3.file === file) return cache3.v;
       return { user: [], local: {} };
     }
   }
   return { user: [], local: {} };
 }
 function mcpJsonServers(dir) {
-  const file = path13.join(dir, ".mcp.json");
+  const file = path11.join(dir, ".mcp.json");
   let st;
   try {
-    st = fs14.statSync(file);
+    st = fs11.statSync(file);
   } catch {
     return [];
   }
@@ -6166,7 +5860,7 @@ function mcpJsonServers(dir) {
   if (hit && hit.mtime === st.mtimeMs) return hit.v;
   let v = [];
   try {
-    v = names2(JSON.parse(fs14.readFileSync(file, "utf8"))?.mcpServers);
+    v = names2(JSON.parse(fs11.readFileSync(file, "utf8"))?.mcpServers);
   } catch {
   }
   projectCache.set(file, { mtime: st.mtimeMs, v });
@@ -6176,24 +5870,24 @@ function mcpJsonServers(dir) {
 function readMcpConfig(files = CLAUDE_JSON_FILES) {
   return { ...readClaudeJson(files), projectFile: mcpJsonServers };
 }
-var names2, cache4, projectCache;
+var names2, cache3, projectCache;
 var init_mcp_config = __esm({
   "server/mcp-config.ts"() {
     "use strict";
     init_config();
     names2 = (v) => v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v).filter((k) => k.length > 0 && k.length <= 120) : [];
-    cache4 = null;
+    cache3 = null;
     projectCache = /* @__PURE__ */ new Map();
   }
 });
 
 // server/recommend.ts
-import fs15 from "node:fs";
-import os4 from "node:os";
-import path14 from "node:path";
+import fs12 from "node:fs";
+import os3 from "node:os";
+import path12 from "node:path";
 function frontmatterName(file) {
   try {
-    const head = fs15.readFileSync(file, "utf8").slice(0, 2e3);
+    const head = fs12.readFileSync(file, "utf8").slice(0, 2e3);
     const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head);
     const n = m && /^name:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(m[1]);
     return n ? n[1].trim() : null;
@@ -6204,24 +5898,24 @@ function frontmatterName(file) {
 function findAgentFile(name, folders) {
   if (!/^[\w.-]+$/.test(name)) return null;
   for (const dir of folders) {
-    const direct = path14.join(dir, `${name}.md`);
-    if (fs15.existsSync(direct)) return direct;
+    const direct = path12.join(dir, `${name}.md`);
+    if (fs12.existsSync(direct)) return direct;
     let list = [];
     try {
-      list = fs15.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+      list = fs12.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
     } catch {
       continue;
     }
-    for (const f of list) if (frontmatterName(path14.join(dir, f)) === name) return path14.join(dir, f);
+    for (const f of list) if (frontmatterName(path12.join(dir, f)) === name) return path12.join(dir, f);
   }
   return null;
 }
 function homeDisplay(p) {
-  const home = os4.homedir();
-  return p === home ? "~" : p.startsWith(home + path14.sep) ? `~/${p.slice(home.length + 1).split(path14.sep).join("/")}` : p;
+  const home = os3.homedir();
+  return p === home ? "~" : p.startsWith(home + path12.sep) ? `~/${p.slice(home.length + 1).split(path12.sep).join("/")}` : p;
 }
 function defaultEnv(o) {
-  const skills = path14.join(CLAUDE_DIR, "skills");
+  const skills = path12.join(CLAUDE_DIR, "skills");
   const settings2 = readSettings();
   return {
     now: o.now ?? Date.now(),
@@ -6230,12 +5924,12 @@ function defaultEnv(o) {
     autoCompactPct: settings2.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE,
     settingsFile: homeDisplay(SETTINGS_FILE),
     skillsDir: homeDisplay(skills),
-    ownSkillExists: (name) => /^[\w.-]+$/.test(name) && fs15.existsSync(path14.join(skills, name)),
+    ownSkillExists: (name) => /^[\w.-]+$/.test(name) && fs12.existsSync(path12.join(skills, name)),
     mcp: readMcpConfig(),
     claudeJsonFile: homeDisplay(CLAUDE_JSON_FILES[0]),
-    userClaudeMd: homeDisplay(path14.join(CLAUDE_DIR, "CLAUDE.md")),
+    userClaudeMd: homeDisplay(path12.join(CLAUDE_DIR, "CLAUDE.md")),
     agentFile: (name, dirs) => {
-      const f = findAgentFile(name, [...dirs.map((d) => path14.join(d, ".claude", "agents")), path14.join(CLAUDE_DIR, "agents")]);
+      const f = findAgentFile(name, [...dirs.map((d) => path12.join(d, ".claude", "agents")), path12.join(CLAUDE_DIR, "agents")]);
       return f ? homeDisplay(f) : null;
     }
   };
@@ -6388,308 +6082,9 @@ var init_recommend = __esm({
   }
 });
 
-// shared/prompts.ts
-function shq(s) {
-  if (/^[\w@%+=:,./~-]+$/.test(s)) return s;
-  const esc = (x) => x.replace(/(["\\$`])/g, "\\$1");
-  if (s.startsWith("~/")) return `"$HOME/${esc(s.slice(2))}"`;
-  return `'${s.replace(/'/g, `'\\''`)}'`;
-}
-function itemLines(it, i, T) {
-  const out = [`${i + 1}. ${it.action} \u2014 ${it.why}`];
-  if (it.reviewOnly) out.push(`   ${T.review}`);
-  if (it.commands?.length) out.push(`   ${T.run}: ${it.commands.join(" && ")}`);
-  if (it.undo?.length) out.push(`   ${T.undo}: ${it.undo.join(" && ")}`);
-  return out;
-}
-function buildPrompts(spec) {
-  const T = TEXT[spec.lang] ?? TEXT.en;
-  const files = [...new Set(spec.items.flatMap((i) => i.files ?? []))];
-  const verify = spec.verify ?? [];
-  const head = [T.intro, "", `${T.found} ${spec.summary}`, T.estimates, ""];
-  const rules = (planLine, extra) => [
-    planLine,
-    ...extra,
-    T.backup(files),
-    T.noDelete,
-    T.onFail,
-    ...spec.notes ?? [],
-    T.report(verify),
-    T.newSessions
-  ].map((l) => `- ${l}`);
-  const items = spec.items.flatMap((it, i) => itemLines(it, i, T));
-  const all = [...head, T.itemsAll, ...items, "", T.rules, ...rules(T.planFirst, [])].join("\n");
-  const ask = [...head, ...T.askHow, "", T.itemsAsk, ...items, "", T.afterAsk, ...rules(T.planConfirmed, [T.onlyConfirmed])].join("\n");
-  return { all, ask };
-}
-function disablePluginItem(lang, o) {
-  return {
-    name: o.key,
-    action: ACTIONS[lang].disablePlugin(o.key),
-    why: o.why,
-    commands: [`claude plugin disable ${shq(o.key)} --scope user`],
-    undo: [`claude plugin enable ${shq(o.key)} --scope user`],
-    files: [o.settingsFile]
-  };
-}
-function enablePluginInProjectItem(lang, o) {
-  return {
-    name: `${o.key} \u2192 ${o.dir}`,
-    action: ACTIONS[lang].enableLocal(o.key, o.dir),
-    why: o.why,
-    commands: [`cd ${shq(o.dir)}`, `claude plugin enable ${shq(o.key)} --scope local`],
-    undo: [`cd ${shq(o.dir)}`, `claude plugin disable ${shq(o.key)} --scope local`],
-    files: [`${o.dir}/.claude/settings.local.json`]
-  };
-}
-function moveSkillItem(lang, o) {
-  const from = `${o.skillsDir}/${o.name}`;
-  const toDir = `${o.skillsDir}-disabled`;
-  const to = `${toDir}/${o.name}`;
-  return {
-    name: o.name,
-    action: ACTIONS[lang].moveSkill(o.name, from, to),
-    why: o.why,
-    commands: [`mkdir -p ${shq(toDir)}`, `mv ${shq(from)} ${shq(to)}`],
-    undo: [`mv ${shq(to)} ${shq(from)}`]
-  };
-}
-function reviewItem(o) {
-  return { ...o, reviewOnly: true };
-}
-function removeMcpServerItem(lang, o) {
-  const A = ACTIONS[lang];
-  const backup = A.backupOf(o.claudeJson);
-  if (o.scope === "local" && o.dir) {
-    return {
-      name: `${o.name} \u2192 ${o.dir}`,
-      action: A.removeMcpLocal(o.name, o.dir, o.claudeJson),
-      why: o.why,
-      commands: [`cd ${shq(o.dir)}`, `claude mcp remove ${shq(o.name)} --scope local`],
-      undo: [`cd ${shq(o.dir)}`, `claude mcp add-json ${shq(o.name)} ${jqGet(o.name, backup, true)} --scope local`],
-      files: [o.claudeJson]
-    };
-  }
-  return {
-    name: o.name,
-    action: A.removeMcpUser(o.name, o.claudeJson),
-    why: o.why,
-    commands: [`claude mcp remove ${shq(o.name)} --scope user`],
-    undo: [`claude mcp add-json ${shq(o.name)} ${jqGet(o.name, backup)} --scope user`],
-    files: [o.claudeJson]
-  };
-}
-function moveMcpToProjectsItem(lang, o) {
-  const A = ACTIONS[lang];
-  const n = shq(o.name);
-  return {
-    name: o.name,
-    action: A.moveMcp(o.name, o.dirs),
-    why: o.why,
-    commands: [
-      ...o.dirs.map((d) => `(cd ${shq(d)} && claude mcp add-json ${n} ${jqGet(o.name, shq(o.claudeJson))} --scope local)`),
-      `claude mcp remove ${n} --scope user`
-    ],
-    undo: [
-      ...o.dirs.map((d) => `(cd ${shq(d)} && claude mcp remove ${n} --scope local)`),
-      `claude mcp add-json ${n} ${jqGet(o.name, A.backupOf(o.claudeJson))} --scope user`
-    ],
-    files: [o.claudeJson]
-  };
-}
-function disableMcpJsonServerItem(lang, o) {
-  const file = `${o.dir}/.claude/settings.local.json`;
-  return { name: `${o.name} \u2192 ${o.dir}`, action: ACTIONS[lang].disableMcpJson(o.name, file), why: o.why, undo: [ACTIONS[lang].undoMcpJson(o.name)], files: [file] };
-}
-function disableClaudeAiConnectorsItem(lang, o) {
-  return { name: "disableClaudeAiConnectors", action: ACTIONS[lang].disableConnectors(o.settingsFile), why: o.why, undo: [ACTIONS[lang].undoConnectors], files: [o.settingsFile] };
-}
-function compressInstructionsItem(lang, o) {
-  return {
-    name: o.path,
-    action: ACTIONS[lang].compress(o.path),
-    why: o.why,
-    undo: [`cp ${ACTIONS[lang].backupOf(o.path)} ${shq(o.path)}`],
-    files: [o.path]
-  };
-}
-function consolidateMemoryItem(lang, o) {
-  return {
-    name: o.path,
-    action: ACTIONS[lang].consolidateMemory(o.path),
-    why: o.why,
-    undo: [`cp ${ACTIONS[lang].backupOf(o.path)} ${shq(o.path)}`],
-    files: [o.path]
-  };
-}
-function allowRuleItem(lang, o) {
-  return { name: `${o.rule} \u2192 ${o.file}`, action: ACTIONS[lang].allow(o.rule, o.file), why: o.why, undo: [ACTIONS[lang].undoAllow(o.rule)], files: [o.file] };
-}
-function instructionNoteItem(lang, o) {
-  return { name: o.name, action: ACTIONS[lang].note(o.file, o.section, o.text), why: o.why, undo: [ACTIONS[lang].undoNote], files: [o.file] };
-}
-function agentModelItem(lang, o) {
-  return { name: o.name, action: ACTIONS[lang].agentModel(o.name, o.file, o.model), why: o.why, undo: [ACTIONS[lang].undoAgentModel], files: [o.file] };
-}
-var TEXT, ACTIONS, PROMPT_NOTES, jqGet;
-var init_prompts = __esm({
-  "shared/prompts.ts"() {
-    "use strict";
-    TEXT = {
-      en: {
-        intro: "Clorbit (a local dashboard over my Claude Code sessions that changes nothing itself) suggests a change to my Claude Code setup.",
-        found: "What it found:",
-        estimates: "Its numbers are estimates from my session history. If what you see on disk differs (already disabled, folder missing), trust the disk and tell me.",
-        itemsAll: "Please make these changes:",
-        itemsAsk: "The candidates:",
-        run: "Run",
-        undo: "Undo",
-        review: "Nothing to change automatically \u2014 look and tell me what you would do.",
-        askHow: [
-          'Do not change anything yet. Go through the candidates one at a time and ask me about each \u2014 with the AskUserQuestion tool if you have it (one question per item, options "Yes, do it" and "No, keep it"), otherwise in plain text, waiting for my answer before the next one.',
-          "In each question say what it is, why it is suggested (the facts above) and what exactly will change."
-        ],
-        afterAsk: "After my last answer:",
-        rules: "How to work:",
-        planFirst: "First show me the full list of changes and every file they will touch, then go ahead.",
-        planConfirmed: "Show me the list of changes I confirmed and every file they will touch, then go ahead.",
-        onlyConfirmed: "Apply only what I confirmed; leave everything else as it is.",
-        backup: (files) => `Before editing any settings file, back it up next to itself with a timestamp${files.length ? `, e.g. ${files.map((f) => `cp ${shq(f)} ${shq(f)}.bak-$(date +%Y%m%d-%H%M%S)`).join("; ")}` : ""}.`,
-        noDelete: "Do not delete anything: folders are moved, not removed.",
-        onFail: "If a step fails or the item no longer exists, skip it and tell me why; do not improvise other changes.",
-        report: (verify) => `At the end${verify.length ? ` check the result (${verify.join("; ")}) and` : ","} show me a short report: what changed, what was skipped, where the backups are and how to undo each change.`,
-        newSessions: "Remind me that the changes apply to new Claude Code sessions: this one and other open sessions keep the old setup until restarted."
-      },
-      uk: {
-        intro: "Clorbit (\u0434\u0430\u0448\u0431\u043E\u0440\u0434, \u0449\u043E \u043B\u0438\u0448\u0435 \u0447\u0438\u0442\u0430\u0454 \u043C\u043E\u0457 \u0441\u0435\u0441\u0456\u0457 Claude Code) \u0440\u0430\u0434\u0438\u0442\u044C \u0437\u043C\u0456\u043D\u0438\u0442\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Claude Code.",
-        found: "\u0429\u043E \u0432\u0456\u043D \u0437\u043D\u0430\u0439\u0448\u043E\u0432:",
-        estimates: "\u0419\u043E\u0433\u043E \u0447\u0438\u0441\u043B\u0430 \u2014 \u043E\u0446\u0456\u043D\u043A\u0438 \u0437\u0430 \u0456\u0441\u0442\u043E\u0440\u0456\u0454\u044E \u043C\u043E\u0457\u0445 \u0441\u0435\u0441\u0456\u0439. \u042F\u043A\u0449\u043E \u043D\u0430 \u0434\u0438\u0441\u043A\u0443 \u0456\u043D\u0430\u043A\u0448\u0435 (\u0432\u0436\u0435 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E, \u0442\u0435\u043A\u0438 \u043D\u0435\u043C\u0430\u0454) \u2014 \u0432\u0456\u0440 \u0434\u0438\u0441\u043A\u0443 \u0456 \u0441\u043A\u0430\u0436\u0438 \u043C\u0435\u043D\u0456.",
-        itemsAll: "\u0417\u0440\u043E\u0431\u0438, \u0431\u0443\u0434\u044C \u043B\u0430\u0441\u043A\u0430, \u0442\u0430\u043A\u0456 \u0437\u043C\u0456\u043D\u0438:",
-        itemsAsk: "\u041A\u0430\u043D\u0434\u0438\u0434\u0430\u0442\u0438:",
-        run: "\u041A\u043E\u043C\u0430\u043D\u0434\u0430",
-        undo: "\u0421\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438",
-        review: "\u0410\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u043D\u043E \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u2014 \u043F\u043E\u0434\u0438\u0432\u0438\u0441\u044C \u0456 \u0441\u043A\u0430\u0436\u0438, \u0449\u043E \u0431 \u0442\u0438 \u0437\u0440\u043E\u0431\u0438\u0432.",
-        askHow: [
-          "\u041F\u043E\u043A\u0438 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439. \u041F\u0440\u043E\u0439\u0434\u0438\u0441\u044F \u043F\u043E \u043A\u0430\u043D\u0434\u0438\u0434\u0430\u0442\u0430\u0445 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u0439 \u0441\u043F\u0438\u0442\u0430\u0439 \u043C\u0435\u043D\u0435 \u043F\u0440\u043E \u043A\u043E\u0436\u0435\u043D \u2014 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u043C AskUserQuestion, \u044F\u043A\u0449\u043E \u0432\u0456\u043D \u0443 \u0442\u0435\u0431\u0435 \u0454 (\u043E\u0434\u043D\u0435 \u043F\u0438\u0442\u0430\u043D\u043D\u044F \u043D\u0430 \u043F\u0443\u043D\u043A\u0442, \u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438 \xAB\u0422\u0430\u043A, \u0437\u0440\u043E\u0431\u0438\xBB \u0456 \xAB\u041D\u0456, \u0437\u0430\u043B\u0438\u0448\xBB), \u0456\u043D\u0430\u043A\u0448\u0435 \u0437\u0432\u0438\u0447\u0430\u0439\u043D\u0438\u043C \u0442\u0435\u043A\u0441\u0442\u043E\u043C, \u0434\u043E\u0447\u0435\u043A\u0430\u0432\u0448\u0438\u0441\u044C \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 \u043F\u0435\u0440\u0435\u0434 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u043C.",
-          "\u0423 \u043A\u043E\u0436\u043D\u043E\u043C\u0443 \u043F\u0438\u0442\u0430\u043D\u043D\u0456 \u0441\u043A\u0430\u0436\u0438, \u0449\u043E \u0446\u0435, \u0447\u043E\u043C\u0443 \u0440\u0430\u0434\u044F\u0442\u044C (\u0444\u0430\u043A\u0442\u0438 \u0432\u0438\u0449\u0435) \u0456 \u0449\u043E \u0441\u0430\u043C\u0435 \u0437\u043C\u0456\u043D\u0438\u0442\u044C\u0441\u044F."
-        ],
-        afterAsk: "\u041F\u0456\u0441\u043B\u044F \u043C\u043E\u0454\u0457 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456:",
-        rules: "\u042F\u043A \u043F\u0440\u0430\u0446\u044E\u0432\u0430\u0442\u0438:",
-        planFirst: "\u0421\u043F\u0435\u0440\u0448\u0443 \u043F\u043E\u043A\u0430\u0436\u0438 \u043F\u043E\u0432\u043D\u0438\u0439 \u0441\u043F\u0438\u0441\u043E\u043A \u0437\u043C\u0456\u043D \u0456 \u0432\u0441\u0456 \u0444\u0430\u0439\u043B\u0438, \u044F\u043A\u0438\u0445 \u0432\u043E\u043D\u0438 \u0442\u043E\u0440\u043A\u043D\u0443\u0442\u044C\u0441\u044F, \u043F\u043E\u0442\u0456\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0439.",
-        planConfirmed: "\u041F\u043E\u043A\u0430\u0436\u0438 \u0441\u043F\u0438\u0441\u043E\u043A \u0437\u043C\u0456\u043D, \u044F\u043A\u0456 \u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432, \u0456 \u0432\u0441\u0456 \u0444\u0430\u0439\u043B\u0438, \u044F\u043A\u0438\u0445 \u0432\u043E\u043D\u0438 \u0442\u043E\u0440\u043A\u043D\u0443\u0442\u044C\u0441\u044F, \u043F\u043E\u0442\u0456\u043C \u0432\u0438\u043A\u043E\u043D\u0443\u0439.",
-        onlyConfirmed: "\u0417\u0430\u0441\u0442\u043E\u0441\u0443\u0439 \u043B\u0438\u0448\u0435 \u0442\u0435, \u0449\u043E \u044F \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0438\u0432; \u0443\u0441\u0435 \u0456\u043D\u0448\u0435 \u0437\u0430\u043B\u0438\u0448 \u044F\u043A \u0454.",
-        backup: (files) => `\u041F\u0435\u0440\u0435\u0434 \u0437\u043C\u0456\u043D\u043E\u044E \u0431\u0443\u0434\u044C-\u044F\u043A\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0443 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u044C \u0437\u0440\u043E\u0431\u0438 \u0439\u043E\u0433\u043E \u043A\u043E\u043F\u0456\u044E \u043F\u043E\u0440\u0443\u0447 \u0456\u0437 \u043F\u043E\u0437\u043D\u0430\u0447\u043A\u043E\u044E \u0447\u0430\u0441\u0443${files.length ? `, \u043D\u0430\u043F\u0440\u0438\u043A\u043B\u0430\u0434 ${files.map((f) => `cp ${shq(f)} ${shq(f)}.bak-$(date +%Y%m%d-%H%M%S)`).join("; ")}` : ""}.`,
-        noDelete: "\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0432\u0438\u0434\u0430\u043B\u044F\u0439: \u0442\u0435\u043A\u0438 \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u0438\u043C\u043E, \u0430 \u043D\u0435 \u0441\u0442\u0438\u0440\u0430\u0454\u043C\u043E.",
-        onFail: "\u042F\u043A\u0449\u043E \u043A\u0440\u043E\u043A \u043D\u0435 \u0432\u0434\u0430\u0432\u0441\u044F \u0430\u0431\u043E \u043F\u0443\u043D\u043A\u0442\u0443 \u0432\u0436\u0435 \u043D\u0435\u043C\u0430\u0454 \u2014 \u043F\u0440\u043E\u043F\u0443\u0441\u0442\u0438 \u0439\u043E\u0433\u043E \u0439 \u043F\u043E\u044F\u0441\u043D\u0438 \u0447\u043E\u043C\u0443; \u0456\u043D\u0448\u0438\u0445 \u0437\u043C\u0456\u043D \u0432\u0456\u0434 \u0441\u0435\u0431\u0435 \u043D\u0435 \u0432\u0438\u0433\u0430\u0434\u0443\u0439.",
-        report: (verify) => `\u041D\u0430\u043F\u0440\u0438\u043A\u0456\u043D\u0446\u0456${verify.length ? ` \u043F\u0435\u0440\u0435\u0432\u0456\u0440 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442 (${verify.join("; ")}) \u0456` : ""} \u043F\u043E\u043A\u0430\u0436\u0438 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u0437\u0432\u0456\u0442: \u0449\u043E \u0437\u043C\u0456\u043D\u0435\u043D\u043E, \u0449\u043E \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E, \u0434\u0435 \u043A\u043E\u043F\u0456\u0457 \u0456 \u044F\u043A \u0441\u043A\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u0436\u043D\u0443 \u0437\u043C\u0456\u043D\u0443.`,
-        newSessions: "\u041D\u0430\u0433\u0430\u0434\u0430\u0439 \u043C\u0435\u043D\u0456, \u0449\u043E \u0437\u043C\u0456\u043D\u0438 \u0434\u0456\u044E\u0442\u044C \u0443 \u043D\u043E\u0432\u0438\u0445 \u0441\u0435\u0441\u0456\u044F\u0445 Claude Code: \u0446\u044F \u0439 \u0456\u043D\u0448\u0456 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0456 \u0441\u0435\u0441\u0456\u0457 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C \u0437\u0456 \u0441\u0442\u0430\u0440\u0438\u043C\u0438 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u043C\u0438 \u0434\u043E \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u043A\u0443."
-      }
-    };
-    ACTIONS = {
-      en: {
-        disablePlugin: (key) => `Disable the plugin ${key}`,
-        enableLocal: (key, dir) => `Enable the plugin ${key} only in the project ${dir} (local scope, not committed)`,
-        moveSkill: (name, from, to) => `Move my own skill "${name}" out of the skills folder (${from} \u2192 ${to})`,
-        removeMcpUser: (name, file) => `Remove the MCP server "${name}" from the user scope (only its entry in ${file}; nothing else is touched)`,
-        removeMcpLocal: (name, dir, file) => `Remove the MCP server "${name}" configured for the project ${dir} (local scope: its entry in ${file})`,
-        moveMcp: (name, dirs) => `Move the MCP server "${name}" from the user scope to the projects that use it (${dirs.join(", ")}; local scope, not committed)`,
-        disableMcpJson: (name, file) => `Turn off the project MCP server "${name}" for me: add "${name}" to "disabledMcpjsonServers" in ${file} (create the file if it is missing; the project's .mcp.json stays as it is)`,
-        undoMcpJson: (name) => `remove "${name}" from "disabledMcpjsonServers" again`,
-        disableConnectors: (file) => `Stop loading claude.ai connectors in Claude Code: set "disableClaudeAiConnectors": true in ${file} (they stay connected on claude.ai and keep working there)`,
-        undoConnectors: 'set "disableClaudeAiConnectors" back to false (or remove the key)',
-        compress: (file) => `Compress ${file} without losing meaning`,
-        consolidateMemory: (file) => `Consolidate the auto-memory index ${file}`,
-        backupOf: (file) => `<the backup of ${file}>`,
-        allow: (rule2, file) => `Add "${rule2}" to "permissions.allow" in ${file} (create the file or the list if missing; keep every other entry)`,
-        undoAllow: (rule2) => `remove "${rule2}" from "permissions.allow" again`,
-        note: (file, section, text) => `Add one line to the "${section}" section of ${file} (create the section at the end if it is missing): "${text}"`,
-        undoNote: "remove that line again (or restore the backup)",
-        agentModel: (name, file, model) => `Run the subagent ${name} on ${model}: set "model: ${model}" in the frontmatter of ${file} (replace an existing model line)`,
-        undoAgentModel: "put the previous model line back (or restore the backup)"
-      },
-      uk: {
-        disablePlugin: (key) => `\u0412\u0438\u043C\u043A\u043D\u0443\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D ${key}`,
-        enableLocal: (key, dir) => `\u0423\u0432\u0456\u043C\u043A\u043D\u0443\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D ${key} \u043B\u0438\u0448\u0435 \u0432 \u043F\u0440\u043E\u0454\u043A\u0442\u0456 ${dir} (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E, \u0431\u0435\u0437 \u043A\u043E\u043C\u0456\u0442\u0443)`,
-        moveSkill: (name, from, to) => `\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 \u043C\u0456\u0439 \u0432\u043B\u0430\u0441\u043D\u0438\u0439 \u0441\u043A\u0456\u043B \xAB${name}\xBB \u0437 \u0442\u0435\u043A\u0438 \u0441\u043A\u0456\u043B\u0456\u0432 (${from} \u2192 ${to})`,
-        removeMcpUser: (name, file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB \u0437 \u0440\u0456\u0432\u043D\u044F \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 (\u043B\u0438\u0448\u0435 \u0439\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441 \u0443 ${file}; \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0447\u0456\u043F\u0430\u0442\u0438)`,
-        removeMcpLocal: (name, dir, file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB, \u043D\u0430\u043B\u0430\u0448\u0442\u043E\u0432\u0430\u043D\u0438\u0439 \u0434\u043B\u044F \u043F\u0440\u043E\u0454\u043A\u0442\u0443 ${dir} (\u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0439 \u0440\u0456\u0432\u0435\u043D\u044C: \u0439\u043E\u0433\u043E \u0437\u0430\u043F\u0438\u0441 \u0443 ${file})`,
-        moveMcp: (name, dirs) => `\u041F\u0435\u0440\u0435\u043D\u0435\u0441\u0442\u0438 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB \u0437 \u0440\u0456\u0432\u043D\u044F \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 \u0432 \u043F\u0440\u043E\u0454\u043A\u0442\u0438, \u0434\u0435 \u0432\u0456\u043D \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D (${dirs.join(", ")}; \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E, \u0431\u0435\u0437 \u043A\u043E\u043C\u0456\u0442\u0443)`,
-        disableMcpJson: (name, file) => `\u0412\u0438\u043C\u043A\u043D\u0443\u0442\u0438 \u0434\u043B\u044F \u043C\u0435\u043D\u0435 \u043F\u0440\u043E\u0454\u043A\u0442\u043D\u0438\u0439 MCP-\u0441\u0435\u0440\u0432\u0435\u0440 \xAB${name}\xBB: \u0434\u043E\u0434\u0430\u0442\u0438 "${name}" \u0434\u043E "disabledMcpjsonServers" \u0443 ${file} (\u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B, \u044F\u043A\u0449\u043E \u0439\u043E\u0433\u043E \u043D\u0435\u043C\u0430\u0454; .mcp.json \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0432\u0430\u0442\u0438)`,
-        undoMcpJson: (name) => `\u0437\u043D\u043E\u0432\u0443 \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 "${name}" \u0437 "disabledMcpjsonServers"`,
-        disableConnectors: (file) => `\u041D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043D\u0435\u043A\u0442\u043E\u0440\u0438 claude.ai \u0443 Claude Code: \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u0438 "disableClaudeAiConnectors": true \u0443 ${file} (\u043D\u0430 claude.ai \u0432\u043E\u043D\u0438 \u043B\u0438\u0448\u0430\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u043C\u0438 \u0439 \u043F\u0440\u0430\u0446\u044E\u044E\u0442\u044C)`,
-        undoConnectors: '\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 "disableClaudeAiConnectors" \u0443 false (\u0430\u0431\u043E \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u043A\u043B\u044E\u0447)',
-        compress: (file) => `\u0421\u0442\u0438\u0441\u043D\u0443\u0442\u0438 ${file} \u0431\u0435\u0437 \u0432\u0442\u0440\u0430\u0442\u0438 \u0437\u043C\u0456\u0441\u0442\u0443`,
-        consolidateMemory: (file) => `\u0423\u043F\u043E\u0440\u044F\u0434\u043A\u0443\u0432\u0430\u0442\u0438 \u0456\u043D\u0434\u0435\u043A\u0441 \u0430\u0432\u0442\u043E\u043F\u0430\u043C'\u044F\u0442\u0456 ${file}`,
-        backupOf: (file) => `<\u043A\u043E\u043F\u0456\u044F ${file}>`,
-        allow: (rule2, file) => `\u0414\u043E\u0434\u0430\u0442\u0438 "${rule2}" \u0434\u043E "permissions.allow" \u0443 ${file} (\u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0444\u0430\u0439\u043B \u0430\u0431\u043E \u0441\u043F\u0438\u0441\u043E\u043A, \u044F\u043A\u0449\u043E \u0457\u0445 \u043D\u0435\u043C\u0430\u0454; \u0440\u0435\u0448\u0442\u0443 \u0437\u0430\u043F\u0438\u0441\u0456\u0432 \u043D\u0435 \u0447\u0456\u043F\u0430\u0442\u0438)`,
-        undoAllow: (rule2) => `\u0437\u043D\u043E\u0432\u0443 \u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 "${rule2}" \u0437 "permissions.allow"`,
-        note: (file, section, text) => `\u0414\u043E\u0434\u0430\u0442\u0438 \u043E\u0434\u0438\u043D \u0440\u044F\u0434\u043E\u043A \u0443 \u0440\u043E\u0437\u0434\u0456\u043B "${section}" \u0444\u0430\u0439\u043B\u0443 ${file} (\u044F\u043A\u0449\u043E \u0440\u043E\u0437\u0434\u0456\u043B\u0443 \u043D\u0435\u043C\u0430\u0454 \u2014 \u0441\u0442\u0432\u043E\u0440\u0438\u0442\u0438 \u0439\u043E\u0433\u043E \u0432 \u043A\u0456\u043D\u0446\u0456): "${text}"`,
-        undoNote: "\u043F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0446\u0435\u0439 \u0440\u044F\u0434\u043E\u043A (\u0430\u0431\u043E \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043A\u043E\u043F\u0456\u044E)",
-        agentModel: (name, file, model) => `\u0417\u0430\u043F\u0443\u0441\u043A\u0430\u0442\u0438 \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430 ${name} \u043D\u0430 ${model}: \u043F\u043E\u0441\u0442\u0430\u0432\u0438\u0442\u0438 "model: ${model}" \u0443 frontmatter \u0444\u0430\u0439\u043B\u0443 ${file} (\u0437\u0430\u043C\u0456\u043D\u0438\u0442\u0438 \u043D\u0430\u044F\u0432\u043D\u0438\u0439 \u0440\u044F\u0434\u043E\u043A model)`,
-        undoAgentModel: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0440\u044F\u0434\u043E\u043A model (\u0430\u0431\u043E \u0432\u0456\u0434\u043D\u043E\u0432\u0438\u0442\u0438 \u043A\u043E\u043F\u0456\u044E)"
-      }
-    };
-    PROMPT_NOTES = {
-      en: {
-        mcpRemove: (file) => `Removing an MCP server's entry with "claude mcp remove" is the one removal allowed here, and only after ${file} is backed up; put each removed server's JSON config into the report so it can be added back.`,
-        jq: "The commands use jq to copy a server's JSON config; if jq is missing, copy the JSON by hand from the file.",
-        compress: [
-          "Keep every rule, fact and instruction: remove repetition, filler and outdated parts, merge overlapping sections, prefer short bullet points.",
-          "Move parts needed only now and then (long examples, reference tables, procedures for rare tasks) into separate files next to it and leave one line saying when to read each file (a plain path, not an @import: @imports are loaded at startup too). A procedure Claude follows step by step can become a skill instead.",
-          "Show me the before/after size (wc -c) and a short summary of what moved where."
-        ],
-        memory: [
-          "Keep every memory that is still true. Merge duplicates and near-duplicates, keep one short line per entry in the index, and fix entries that point to missing files.",
-          'Move memory files that are clearly outdated into an "archive" folder next to them (do not delete them) and drop their lines from the index; ask me when unsure.',
-          "Show me the before/after size of the index (wc -c)."
-        ],
-        allow: [
-          `Edit only the "permissions.allow" lists: keep the rest of each file as it is and keep it valid JSON (check it with jq . or node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))" < file).`,
-          'Add exactly the rules listed, nothing broader: no Bash(*), no rules for commands that delete, move, push, install, publish or download and run code (removing files, git push, sudo, curl \u2026 | sh and the like). "deny" rules always win over "allow", so do not touch existing deny rules.',
-          "Rules in a project's .claude/settings.local.json apply only in that project (and only once the folder is trusted); they are not committed."
-        ],
-        note: (file) => [
-          `Keep the additions to ${file} short: one line per item, no new sections besides the ones named, nothing else in the file changes.`
-        ],
-        agentModel: [
-          `A subagent's "model" field takes sonnet, opus, haiku, fable, inherit or a full model id; a model passed by the Agent call itself still wins over it.`,
-          "Do not change the agent's tools, prompt or description."
-        ]
-      },
-      uk: {
-        mcpRemove: (file) => `\u041F\u0440\u0438\u0431\u0440\u0430\u0442\u0438 \u0437\u0430\u043F\u0438\u0441 MCP-\u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u043A\u043E\u043C\u0430\u043D\u0434\u043E\u044E "claude mcp remove" \u2014 \u0454\u0434\u0438\u043D\u0435 \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0435 \u0442\u0443\u0442 \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F, \u0456 \u043B\u0438\u0448\u0435 \u043F\u0456\u0441\u043B\u044F \u043A\u043E\u043F\u0456\u0457 ${file}; \u0443 \u0437\u0432\u0456\u0442\u0456 \u043D\u0430\u0432\u0435\u0434\u0438 JSON-\u043A\u043E\u043D\u0444\u0456\u0433\u0443\u0440\u0430\u0446\u0456\u044E \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u043F\u0440\u0438\u0431\u0440\u0430\u043D\u043E\u0433\u043E \u0441\u0435\u0440\u0432\u0435\u0440\u0430, \u0449\u043E\u0431 \u0439\u043E\u0433\u043E \u043C\u043E\u0436\u043D\u0430 \u0431\u0443\u043B\u043E \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438.`,
-        jq: "\u041A\u043E\u043C\u0430\u043D\u0434\u0438 \u043A\u043E\u043F\u0456\u044E\u044E\u0442\u044C JSON-\u043A\u043E\u043D\u0444\u0456\u0433\u0443\u0440\u0430\u0446\u0456\u044E \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0447\u0435\u0440\u0435\u0437 jq; \u044F\u043A\u0449\u043E jq \u043D\u0435\u043C\u0430\u0454 \u2014 \u0441\u043A\u043E\u043F\u0456\u044E\u0439 JSON \u0437 \u0444\u0430\u0439\u043B\u0443 \u0432\u0440\u0443\u0447\u043D\u0443.",
-        compress: [
-          "\u0417\u0431\u0435\u0440\u0435\u0436\u0438 \u043A\u043E\u0436\u043D\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u043E, \u0444\u0430\u043A\u0442 \u0456 \u0432\u043A\u0430\u0437\u0456\u0432\u043A\u0443: \u043F\u0440\u0438\u0431\u0435\u0440\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438, \xAB\u0432\u043E\u0434\u0443\xBB \u0439 \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0435, \u043E\u0431'\u0454\u0434\u043D\u0430\u0439 \u0440\u043E\u0437\u0434\u0456\u043B\u0438, \u0449\u043E \u043F\u0435\u0440\u0435\u0442\u0438\u043D\u0430\u044E\u0442\u044C\u0441\u044F, \u0432\u0456\u0434\u0434\u0430\u0432\u0430\u0439 \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443 \u043A\u043E\u0440\u043E\u0442\u043A\u0438\u043C \u043F\u0443\u043D\u043A\u0442\u0430\u043C.",
-          "\u0422\u0435, \u0449\u043E \u043F\u043E\u0442\u0440\u0456\u0431\u043D\u043E \u043B\u0438\u0448\u0435 \u0437\u0440\u0456\u0434\u043A\u0430 (\u0434\u043E\u0432\u0433\u0456 \u043F\u0440\u0438\u043A\u043B\u0430\u0434\u0438, \u0434\u043E\u0432\u0456\u0434\u043A\u043E\u0432\u0456 \u0442\u0430\u0431\u043B\u0438\u0446\u0456, \u043F\u0440\u043E\u0446\u0435\u0434\u0443\u0440\u0438 \u0434\u043B\u044F \u0440\u0456\u0434\u043A\u0456\u0441\u043D\u0438\u0445 \u0437\u0430\u0434\u0430\u0447), \u0432\u0438\u043D\u0435\u0441\u0438 \u0432 \u043E\u043A\u0440\u0435\u043C\u0456 \u0444\u0430\u0439\u043B\u0438 \u043F\u043E\u0440\u0443\u0447 \u0456 \u0437\u0430\u043B\u0438\u0448 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443, \u043A\u043E\u043B\u0438 \u0447\u0438\u0442\u0430\u0442\u0438 \u043A\u043E\u0436\u0435\u043D \u0444\u0430\u0439\u043B (\u043F\u0440\u043E\u0441\u0442\u0438\u0439 \u0448\u043B\u044F\u0445, \u043D\u0435 @import: @import \u0442\u0435\u0436 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F \u043D\u0430 \u0441\u0442\u0430\u0440\u0442\u0456). \u041F\u0440\u043E\u0446\u0435\u0434\u0443\u0440\u0443, \u044F\u043A\u0443 Claude \u0432\u0438\u043A\u043E\u043D\u0443\u0454 \u043A\u0440\u043E\u043A \u0437\u0430 \u043A\u0440\u043E\u043A\u043E\u043C, \u043C\u043E\u0436\u043D\u0430 \u0437\u0440\u043E\u0431\u0438\u0442\u0438 \u0441\u043A\u0456\u043B\u043E\u043C.",
-          "\u041F\u043E\u043A\u0430\u0436\u0438 \u0440\u043E\u0437\u043C\u0456\u0440 \u0434\u043E \u0439 \u043F\u0456\u0441\u043B\u044F (wc -c) \u0456 \u043A\u043E\u0440\u043E\u0442\u043A\u043E \u2014 \u0449\u043E \u043A\u0443\u0434\u0438 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0435\u043D\u043E."
-        ],
-        memory: [
-          "\u0417\u0431\u0435\u0440\u0435\u0436\u0438 \u043A\u043E\u0436\u0435\u043D \u0441\u043F\u043E\u0433\u0430\u0434, \u0449\u043E \u0434\u043E\u0441\u0456 \u043F\u0440\u0430\u0432\u0434\u0438\u0432\u0438\u0439. \u041E\u0431'\u0454\u0434\u043D\u0430\u0439 \u0434\u0443\u0431\u043B\u0456\u043A\u0430\u0442\u0438 \u0439 \u043C\u0430\u0439\u0436\u0435 \u0434\u0443\u0431\u043B\u0456\u043A\u0430\u0442\u0438, \u043B\u0438\u0448\u0438 \u0432 \u0456\u043D\u0434\u0435\u043A\u0441\u0456 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u043C\u0443 \u0440\u044F\u0434\u043A\u0443 \u043D\u0430 \u0437\u0430\u043F\u0438\u0441, \u0432\u0438\u043F\u0440\u0430\u0432 \u0437\u0430\u043F\u0438\u0441\u0438, \u0449\u043E \u0432\u043A\u0430\u0437\u0443\u044E\u0442\u044C \u043D\u0430 \u0432\u0456\u0434\u0441\u0443\u0442\u043D\u0456 \u0444\u0430\u0439\u043B\u0438.",
-          `\u042F\u0432\u043D\u043E \u0437\u0430\u0441\u0442\u0430\u0440\u0456\u043B\u0456 \u0444\u0430\u0439\u043B\u0438 \u043F\u0430\u043C'\u044F\u0442\u0456 \u043F\u0435\u0440\u0435\u043D\u0435\u0441\u0438 \u0432 \u0442\u0435\u043A\u0443 "archive" \u043F\u043E\u0440\u0443\u0447 (\u043D\u0435 \u0432\u0438\u0434\u0430\u043B\u044F\u0439) \u0456 \u043F\u0440\u0438\u0431\u0435\u0440\u0438 \u0457\u0445\u043D\u0456 \u0440\u044F\u0434\u043A\u0438 \u0437 \u0456\u043D\u0434\u0435\u043A\u0441\u0443; \u044F\u043A\u0449\u043E \u0441\u0443\u043C\u043D\u0456\u0432\u0430\u0454\u0448\u0441\u044F \u2014 \u0441\u043F\u0438\u0442\u0430\u0439 \u043C\u0435\u043D\u0435.`,
-          "\u041F\u043E\u043A\u0430\u0436\u0438 \u0440\u043E\u0437\u043C\u0456\u0440 \u0456\u043D\u0434\u0435\u043A\u0441\u0443 \u0434\u043E \u0439 \u043F\u0456\u0441\u043B\u044F (wc -c)."
-        ],
-        allow: [
-          `\u0417\u043C\u0456\u043D\u044E\u0439 \u043B\u0438\u0448\u0435 \u0441\u043F\u0438\u0441\u043A\u0438 "permissions.allow": \u0440\u0435\u0448\u0442\u0443 \u043A\u043E\u0436\u043D\u043E\u0433\u043E \u0444\u0430\u0439\u043B\u0443 \u043B\u0438\u0448\u0438 \u044F\u043A \u0454, JSON \u043C\u0430\u0454 \u043B\u0438\u0448\u0438\u0442\u0438\u0441\u044F \u043A\u043E\u0440\u0435\u043A\u0442\u043D\u0438\u043C (\u043F\u0435\u0440\u0435\u0432\u0456\u0440 \u0447\u0435\u0440\u0435\u0437 jq . \u0430\u0431\u043E node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))" < \u0444\u0430\u0439\u043B).`,
-          '\u0414\u043E\u0434\u0430\u0439 \u0440\u0456\u0432\u043D\u043E \u043F\u0435\u0440\u0435\u043B\u0456\u0447\u0435\u043D\u0456 \u043F\u0440\u0430\u0432\u0438\u043B\u0430, \u043D\u0456\u0447\u043E\u0433\u043E \u0448\u0438\u0440\u0448\u043E\u0433\u043E: \u0436\u043E\u0434\u043D\u043E\u0433\u043E Bash(*), \u0436\u043E\u0434\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u0438\u043B \u0434\u043B\u044F \u043A\u043E\u043C\u0430\u043D\u0434, \u0449\u043E \u0432\u0438\u0434\u0430\u043B\u044F\u044E\u0442\u044C, \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u044F\u0442\u044C, \u043F\u0443\u0448\u0430\u0442\u044C, \u0432\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u044E\u044E\u0442\u044C, \u043F\u0443\u0431\u043B\u0456\u043A\u0443\u044E\u0442\u044C \u0430\u0431\u043E \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u044E\u0442\u044C \u0456 \u0437\u0430\u043F\u0443\u0441\u043A\u0430\u044E\u0442\u044C \u043A\u043E\u0434 (\u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043D\u044F \u0444\u0430\u0439\u043B\u0456\u0432, git push, sudo, curl \u2026 | sh \u0442\u043E\u0449\u043E). \u041F\u0440\u0430\u0432\u0438\u043B\u0430 "deny" \u0437\u0430\u0432\u0436\u0434\u0438 \u0441\u0438\u043B\u044C\u043D\u0456\u0448\u0456 \u0437\u0430 "allow", \u0442\u043E\u0436 \u043D\u0430\u044F\u0432\u043D\u0438\u0445 deny \u043D\u0435 \u0447\u0456\u043F\u0430\u0439.',
-          "\u041F\u0440\u0430\u0432\u0438\u043B\u0430 \u0432 .claude/settings.local.json \u043F\u0440\u043E\u0454\u043A\u0442\u0443 \u0434\u0456\u044E\u0442\u044C \u043B\u0438\u0448\u0435 \u0432 \u0446\u044C\u043E\u043C\u0443 \u043F\u0440\u043E\u0454\u043A\u0442\u0456 (\u0456 \u043B\u0438\u0448\u0435 \u043A\u043E\u043B\u0438 \u0442\u0435\u0446\u0456 \u0434\u043E\u0432\u0456\u0440\u044F\u044E\u0442\u044C); \u0457\u0445 \u043D\u0435 \u043A\u043E\u043C\u0456\u0442\u044F\u0442\u044C."
-        ],
-        note: (file) => [
-          `\u0414\u043E\u0434\u0430\u0432\u0430\u043D\u043D\u044F \u0432 ${file} \u2014 \u043A\u043E\u0440\u043E\u0442\u043A\u043E: \u043E\u0434\u0438\u043D \u0440\u044F\u0434\u043E\u043A \u043D\u0430 \u043F\u0443\u043D\u043A\u0442, \u0436\u043E\u0434\u043D\u0438\u0445 \u043D\u043E\u0432\u0438\u0445 \u0440\u043E\u0437\u0434\u0456\u043B\u0456\u0432, \u043A\u0440\u0456\u043C \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0445, \u0440\u0435\u0448\u0442\u0430 \u0444\u0430\u0439\u043B\u0443 \u043D\u0435 \u0437\u043C\u0456\u043D\u044E\u0454\u0442\u044C\u0441\u044F.`
-        ],
-        agentModel: [
-          '\u041F\u043E\u043B\u0435 "model" \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 sonnet, opus, haiku, fable, inherit \u0430\u0431\u043E \u043F\u043E\u0432\u043D\u0438\u0439 id \u043C\u043E\u0434\u0435\u043B\u0456; \u043C\u043E\u0434\u0435\u043B\u044C, \u043F\u0435\u0440\u0435\u0434\u0430\u043D\u0430 \u0441\u0430\u043C\u0438\u043C \u0432\u0438\u043A\u043B\u0438\u043A\u043E\u043C Agent, \u0443\u0441\u0435 \u043E\u0434\u043D\u043E \u043C\u0430\u0454 \u043F\u0435\u0440\u0435\u0432\u0430\u0433\u0443.',
-          "\u041D\u0435 \u0437\u043C\u0456\u043D\u044E\u0439 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438, \u043F\u0440\u043E\u043C\u043F\u0442 \u0447\u0438 \u043E\u043F\u0438\u0441 \u0430\u0433\u0435\u043D\u0442\u0430."
-        ]
-      }
-    };
-    jqGet = (name, file, dirVar = false) => `"$(jq -c${dirVar ? ' --arg d "$PWD"' : ""} --arg n ${shq(name)} '${dirVar ? ".projects[$d].mcpServers[$n]" : ".mcpServers[$n]"}' ${file})"`;
-  }
-});
-
 // server/recommend-tools.ts
-import os5 from "node:os";
-import path15 from "node:path";
+import os4 from "node:os";
+import path13 from "node:path";
 function isSafeAllowRule(rule2) {
   if (rule2 === "WebSearch") return true;
   const bash = /^Bash\((.+)\)$/.exec(rule2);
@@ -6742,20 +6137,20 @@ function bashRule(segment) {
   if (TWO_WORD[a]) return b && TWO_WORD[a].has(b) ? mk([a, b], "runner") : null;
   return null;
 }
-function readRule(p, home = os5.homedir()) {
-  if (!p || p.includes("\u2026") || !path15.isAbsolute(p)) return null;
-  const dir = /\.[\w-]{1,8}$/.test(path15.basename(p)) ? path15.dirname(p) : p;
+function readRule(p, home = os4.homedir()) {
+  if (!p || p.includes("\u2026") || !path13.isAbsolute(p)) return null;
+  const dir = /\.[\w-]{1,8}$/.test(path13.basename(p)) ? path13.dirname(p) : p;
   let rule2;
-  if (dir.startsWith(home + path15.sep)) {
-    const parts = dir.slice(home.length + 1).split(path15.sep).slice(0, 3);
+  if (dir.startsWith(home + path13.sep)) {
+    const parts = dir.slice(home.length + 1).split(path13.sep).slice(0, 3);
     rule2 = `Read(~/${parts.join("/")}/**)`;
   } else {
-    const parts = dir.split(path15.sep).filter(Boolean).slice(0, 3);
+    const parts = dir.split(path13.sep).filter(Boolean).slice(0, 3);
     rule2 = `Read(//${parts.join("/")}/**)`;
   }
   return isSafeAllowRule(rule2) ? rule2 : null;
 }
-function rulesFor(a, home = os5.homedir()) {
+function rulesFor(a, home = os4.homedir()) {
   if (a.tool === "Bash") {
     if (!a.command) return { skip: "Bash" };
     const segs = splitBash(a.command);
@@ -6786,7 +6181,7 @@ function rulesFor(a, home = os5.homedir()) {
   if (mcpSplit(a.tool)) return isSafeAllowRule(a.tool) ? { rules: [{ rule: a.tool, kind: "mcp" }] } : { skip: a.tool };
   return { skip: a.tool };
 }
-function permissionRecommendation(events, range, lang, env2, win, home = os5.homedir()) {
+function permissionRecommendation(events, range, lang, env2, win, home = os4.homedir()) {
   const T = insightText(lang).rec.tools;
   const all = approvals(events);
   const runs = all.runs;
@@ -6835,7 +6230,7 @@ function permissionRecommendation(events, range, lang, env2, win, home = os5.hom
   const saving = { waitMs, days: rangeDays(range), basis: "range" };
   const scopeOf = (g) => {
     const ps = placements.filter((p) => p.g === g);
-    return ps.some((p) => !p.dir) ? T.allow.user : T.allow.local(ps.map((p) => path15.basename(p.dir)).join(", "));
+    return ps.some((p) => !p.dir) ? T.allow.user : T.allow.local(ps.map((p) => path13.basename(p.dir)).join(", "));
   };
   const skippedTop = [...skipped.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
   const min = waitMs / 6e4;
@@ -6927,7 +6322,7 @@ function toolRecommendations(store2, range, lang, env2) {
       for (const a of list.slice(0, REREAD_MAX_ITEMS)) {
         const show = homeDisplay(a.file);
         const [cwd, inSessions] = [...a.cwds.entries()].map(([d, set]) => [d, set.size]).sort((x, y) => y[1] - x[1])[0] ?? [null, 0];
-        if (cwd && inSessions >= REREAD_NOTE_SESSIONS && a.file.startsWith(cwd + path15.sep)) {
+        if (cwd && inSessions >= REREAD_NOTE_SESSIONS && a.file.startsWith(cwd + path13.sep)) {
           const rel = a.file.slice(cwd.length + 1);
           items.push(instructionNoteItem(lang, { name: show, file: `${homeDisplay(cwd)}/CLAUDE.md`, section: T.reread.section, text: T.reread.noteText(rel), why: T.reread.whyNote(a.sessions.size, a.extra) }));
         } else {
@@ -6939,7 +6334,7 @@ function toolRecommendations(store2, range, lang, env2) {
         severity: tokens >= 2e6 ? "warn" : "info",
         title: T.reread.title(list.length, sessions2),
         detail: T.reread.detail(extra, Math.round(tokens / Math.max(1, extra))),
-        evidence: list.slice(0, 6).map((a) => T.reread.evidence(path15.basename(a.file), a.top.n, where(a.top.sid), a.sessions.size)),
+        evidence: list.slice(0, 6).map((a) => T.reread.evidence(path13.basename(a.file), a.top.n, where(a.top.sid), a.sessions.size)),
         estSavingTokens: tokens,
         pages: ["tools"],
         scope: "range",
@@ -7415,6 +6810,750 @@ var init_recommend_agents = __esm({
     rangeDays2 = (range) => Math.max(1, Math.round(((/* @__PURE__ */ new Date(`${range.to}T00:00:00`)).getTime() - (/* @__PURE__ */ new Date(`${range.from}T00:00:00`)).getTime()) / 864e5) + 1);
     pct2 = (x) => `${Math.round(x * 100)}%`;
     shortModel = (m) => m.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/-(\d+)$/, " $1").replace(/^\w/, (c) => c.toUpperCase());
+  }
+});
+
+// server/applied.ts
+function median2(list) {
+  if (!list.length) return null;
+  const l = [...list].sort((a, b) => a - b);
+  const m = l.length >> 1;
+  return l.length % 2 ? l[m] : (l[m - 1] + l[m]) / 2;
+}
+function measure(files, metric, targets, w) {
+  if (!PER_DAY.has(metric)) {
+    const vals = [];
+    for (const s of files) {
+      if (s.firstTs < w.from || s.firstTs >= w.to) continue;
+      const main = s.agentId === null;
+      if (metric === "subStartup" ? main : !main) continue;
+      if (metric === "rereads") {
+        if (s.toolCalls) vals.push(Object.values(s.reads).reduce((n, c) => n + Math.max(0, c - 1), 0));
+      } else {
+        const t = startup(s);
+        if (t > 0) vals.push(t);
+      }
+    }
+    return { value: metric === "rereads" ? vals.length ? vals.reduce((a2, b2) => a2 + b2, 0) / vals.length : null : median2(vals), have: vals.length };
+  }
+  const from = localDate(w.from), to = localDate(w.to);
+  const days = /* @__PURE__ */ new Set();
+  let a = 0, b = 0;
+  for (const s of files) {
+    if (metric === "bigResults") {
+      for (const r of s.bigResults) if (r.ts >= w.from && r.ts < w.to && (!targets.size || matches(r.tool, targets))) a += r.tokens;
+    }
+    const typed = metric === "topModel" && s.agentId !== null && (!targets.size || targets.has(s.meta?.agentType ?? ""));
+    for (const [d, day] of Object.entries(s.days)) {
+      if (d < from || d > to || !day.turns) continue;
+      if (metric === "topModel") {
+        if (!typed) continue;
+        for (const [m, u] of Object.entries(day.models)) {
+          const t = sumT4(u.t);
+          b += t;
+          if (isTopTier(m)) a += t;
+        }
+      } else if (metric === "rebuilds") a += day.rebuilds?.write ?? 0;
+      else if (metric === "compactions") a += day.autoCompactions;
+      else if (metric === "errors") {
+        for (const [name, t] of Object.entries(day.tools)) if (!targets.size || targets.has(name)) {
+          a += t.err ?? 0;
+          b += t.calls;
+        }
+      }
+      days.add(d);
+    }
+  }
+  if (!days.size) return { value: null, have: 0 };
+  return { value: metric === "topModel" || metric === "errors" ? b ? a / b : null : a / days.size, have: days.size };
+}
+function appliedResults(store2, applied, now = Date.now()) {
+  if (!applied.length) return [];
+  const earliest = Math.min(...applied.map((a) => a.at)) - BEFORE_DAYS * DAY_MS3;
+  const files = [];
+  const automated = /* @__PURE__ */ new Set();
+  for (const s of store2.files.values()) {
+    if (s.lastTs < earliest) continue;
+    if (s.agentId === null && sessionKind({ entrypoint: s.entrypoint, promptOrigin: s.promptOrigin }) === "automated") automated.add(s.sessionId);
+    files.push(s);
+  }
+  const mine = files.filter((s) => !automated.has(s.sessionId));
+  return applied.map((r) => {
+    const metric = metricOf(r.id);
+    const base = { id: r.id, title: r.title, at: r.at, metric };
+    if (!metric) return { ...base, status: "unmeasured", before: null, after: null, have: 0, need: 0 };
+    const targets = new Set(metric === "topModel" || metric === "errors" || metric === "bigResults" ? r.targets ?? [] : []);
+    const daily = PER_DAY.has(metric);
+    const start = new Date(r.at);
+    const midnight = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
+    const before = measure(mine, metric, targets, { from: r.at - BEFORE_DAYS * DAY_MS3, to: daily ? midnight - 1 : r.at });
+    const after = measure(mine, metric, targets, { from: daily ? midnight + DAY_MS3 + 72e5 : r.at, to: now + 1 });
+    const need = daily ? NEED.days : NEED.sessions;
+    const out = { ...base, before: before.value, after: after.value, have: after.have, need };
+    if (before.value === null || !before.have) return { ...out, status: "unmeasured" };
+    if (after.have < need || after.value === null) return { ...out, status: "collecting" };
+    const change = before.value ? (after.value - before.value) / before.value : after.value ? 1 : 0;
+    return { ...out, status: Math.abs(change) < (metric === "startup" || metric === "subStartup" ? SAME.steady : SAME.noisy) ? "same" : change < 0 ? "better" : "worse" };
+  });
+}
+var DAY_MS3, BEFORE_DAYS, NEED, SAME, RULES, PER_DAY, metricOf, startup, matches;
+var init_applied = __esm({
+  "server/applied.ts"() {
+    "use strict";
+    init_automation();
+    init_recommend_agents();
+    init_util();
+    DAY_MS3 = 864e5;
+    BEFORE_DAYS = 14;
+    NEED = { sessions: 5, days: 3 };
+    SAME = { steady: 0.05, noisy: 0.2 };
+    RULES = {
+      "unused-plugins": "startup",
+      "unused-mcp": "startup",
+      "unused-own-skills": "startup",
+      "duplicate-skills": "startup",
+      "hook-context": "startup",
+      "hook-event-context": "startup",
+      "big-instructions": "startup",
+      "big-memory": "startup",
+      "startup-skill-listing": "startup",
+      "startup-total": "startup",
+      "agent-startup": "subStartup",
+      "agent-model": "topModel",
+      "idle-rebuilds": "rebuilds",
+      "low-cache-days": "rebuilds",
+      "auto-compactions": "compactions",
+      "context-full": "compactions",
+      "big-outputs": "bigResults",
+      "big-results-mcp": "bigResults",
+      "repeated-reads": "rereads",
+      "failing-tools": "errors"
+    };
+    PER_DAY = /* @__PURE__ */ new Set(["rebuilds", "compactions", "bigResults", "errors", "topModel"]);
+    metricOf = (id) => RULES[id.split(":")[0].replace(/@session$/, "")] ?? null;
+    startup = (s) => estTokens(Object.values(s.startup).reduce((n, c) => n + c, 0));
+    matches = (tool, targets) => targets.has(tool) || [...targets].some((t) => tool.startsWith(`mcp__${t}__`));
+  }
+});
+
+// server/lines.ts
+import fs13 from "node:fs/promises";
+function classifyPrefix(head) {
+  if (head[0] !== 123 || head[1] !== 34) return null;
+  const p = head.subarray(0, 24).toString("latin1");
+  if (p.startsWith('{"type":"api-request') || p.startsWith('{"type":"file-history-')) return "skip";
+  return null;
+}
+async function readLines(file, start, sink, maxBytes = Infinity) {
+  const fh = await fs13.open(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(CHUNK);
+    let pos = start;
+    let consumed = start;
+    let carry = [];
+    let carryLen = 0;
+    let skipping = null;
+    let skipLen = 0;
+    let decided = false;
+    const limit = start + maxBytes;
+    while (pos < limit) {
+      const { bytesRead: n } = await fh.read(buf, 0, Math.min(CHUNK, limit - pos), pos);
+      if (n === 0) break;
+      const view = buf.subarray(0, n);
+      let i = 0;
+      while (i < n) {
+        const nl = view.indexOf(10, i);
+        if (skipping) {
+          if (nl === -1) {
+            skipLen += n - i;
+            i = n;
+            break;
+          }
+          skipLen += nl - i;
+          sink.skipped(skipping, skipLen);
+          skipping = null;
+          skipLen = 0;
+          i = nl + 1;
+          consumed = pos + i;
+          continue;
+        }
+        if (nl === -1) {
+          const piece = Buffer.from(view.subarray(i, n));
+          carry.push(piece);
+          carryLen += piece.length;
+          if (!decided && carryLen >= HEAD) {
+            decided = true;
+            const head = carry.length === 1 ? carry[0] : Buffer.concat(carry);
+            const k2 = classifyPrefix(head);
+            if (k2) {
+              skipping = k2;
+              skipLen = carryLen;
+              carry = [];
+              carryLen = 0;
+              decided = false;
+            }
+          }
+          i = n;
+          break;
+        }
+        let line;
+        if (carry.length) {
+          carry.push(view.subarray(i, nl));
+          line = Buffer.concat(carry);
+          carry = [];
+          carryLen = 0;
+          decided = false;
+        } else {
+          line = view.subarray(i, nl);
+        }
+        i = nl + 1;
+        consumed = pos + i;
+        if (line.length === 0) continue;
+        const k = classifyPrefix(line);
+        if (k) sink.skipped(k, line.length);
+        else sink.line(line);
+      }
+      pos += n;
+    }
+    return consumed;
+  } finally {
+    await fh.close();
+  }
+}
+function parseLine(line) {
+  const cut = line.length > 4096 ? line.indexOf(TUR) : -1;
+  if (cut > 0) {
+    try {
+      const o = JSON.parse(line.toString("utf8", 0, cut) + "}");
+      if (o && o.message) return o;
+    } catch {
+    }
+  }
+  try {
+    return JSON.parse(line.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+function stringAt(buf, at) {
+  const end = buf.indexOf(34, at);
+  return end > at ? buf.toString("latin1", at, end) : null;
+}
+var HEAD, CHUNK, TUR, SIDECHAIN;
+var init_lines = __esm({
+  "server/lines.ts"() {
+    "use strict";
+    HEAD = 240;
+    CHUNK = 4 * 1024 * 1024;
+    TUR = Buffer.from(',"toolUseResult":');
+    SIDECHAIN = Buffer.from('"isSidechain":true');
+  }
+});
+
+// server/changes.ts
+import fs14 from "node:fs/promises";
+import os5 from "node:os";
+import path14 from "node:path";
+function splitLines(s) {
+  if (typeof s !== "string" || s === "") return [];
+  const out = s.split("\n");
+  if (out[out.length - 1] === "") out.pop();
+  return out;
+}
+function diffOps(a, b) {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const am = a.slice(p, a.length - s);
+  const bm = b.slice(p, b.length - s);
+  const mid = [];
+  if (am.length && bm.length && am.length * bm.length <= CHANGE_LIMITS.lcsCells) {
+    const n = am.length, m = bm.length;
+    const w = m + 1;
+    const L = new Uint32Array((n + 1) * w);
+    for (let i2 = n - 1; i2 >= 0; i2--) {
+      for (let j2 = m - 1; j2 >= 0; j2--) {
+        L[i2 * w + j2] = am[i2] === bm[j2] ? L[(i2 + 1) * w + j2 + 1] + 1 : Math.max(L[(i2 + 1) * w + j2], L[i2 * w + j2 + 1]);
+      }
+    }
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (am[i] === bm[j]) {
+        mid.push(" " + am[i]);
+        i++;
+        j++;
+      } else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) mid.push("-" + am[i++]);
+      else mid.push("+" + bm[j++]);
+    }
+    while (i < n) mid.push("-" + am[i++]);
+    while (j < m) mid.push("+" + bm[j++]);
+  } else {
+    for (const x of am) mid.push("-" + x);
+    for (const x of bm) mid.push("+" + x);
+  }
+  return [...a.slice(0, p).map((x) => " " + x), ...mid, ...a.slice(a.length - s).map((x) => " " + x)];
+}
+function lineDiff(oldText, newText) {
+  const ops = diffOps(splitLines(oldText), splitLines(newText));
+  let added = 0, removed = 0, first2 = -1, last = -1;
+  ops.forEach((o, i) => {
+    if (o[0] === " ") return;
+    if (o[0] === "+") added++;
+    else removed++;
+    if (first2 < 0) first2 = i;
+    last = i;
+  });
+  const view = first2 < 0 ? [] : ops.slice(Math.max(0, first2 - 2), last + 3);
+  const max = CHANGE_LIMITS.linesPerHunk;
+  return { added, removed, lines: view.slice(0, max).map(clip), more: Math.max(0, view.length - max) };
+}
+function changeOf(name, input, ts) {
+  if (!CHANGE_TOOLS.has(name) || !input || typeof input !== "object") return null;
+  const p = name === "NotebookEdit" ? input.notebook_path : input.file_path;
+  if (typeof p !== "string" || !p) return null;
+  const max = CHANGE_LIMITS.linesPerHunk;
+  if (name === "Write") {
+    const lines = splitLines(input.content);
+    return { path: p, added: lines.length, removed: 0, write: true, hunks: [{ ts, tool: "Write", lines: lines.slice(0, max).map((x) => clip("+" + x)), more: Math.max(0, lines.length - max) }] };
+  }
+  if (name === "NotebookEdit") {
+    const mode = typeof input.edit_mode === "string" ? input.edit_mode : "replace";
+    const lines = mode === "delete" ? [] : splitLines(input.new_source);
+    return { path: p, added: lines.length, removed: 0, write: false, hunks: [{ ts, tool: "NotebookEdit", mode, lines: lines.slice(0, max).map((x) => clip("+" + x)), more: Math.max(0, lines.length - max) }] };
+  }
+  const edits = name === "MultiEdit" ? Array.isArray(input.edits) ? input.edits : [] : [input];
+  let added = 0, removed = 0;
+  const hunks = [];
+  for (const e of edits) {
+    if (!e || typeof e !== "object") continue;
+    const d = lineDiff(e.old_string, e.new_string);
+    added += d.added;
+    removed += d.removed;
+    const h = { ts, tool: name, lines: d.lines, more: d.more };
+    if (e.replace_all === true) h.replaceAll = true;
+    hunks.push(h);
+  }
+  return { path: p, added, removed, hunks, write: false };
+}
+function relPath(abs, cwd, home = os5.homedir()) {
+  if (!path14.isAbsolute(abs)) return abs;
+  const norm = path14.normalize(abs);
+  if (cwd) {
+    const c = path14.normalize(cwd).replace(/\/+$/, "");
+    if (norm === c) return path14.basename(norm);
+    if (norm.startsWith(c + "/")) return norm.slice(c.length + 1);
+  }
+  if (home && norm.startsWith(home.replace(/\/+$/, "") + "/")) {
+    const rest = norm.slice(home.replace(/\/+$/, "").length + 1);
+    const parts2 = rest.split("/");
+    return parts2.length > 4 ? `~/\u2026/${parts2.slice(-3).join("/")}` : `~/${rest}`;
+  }
+  const parts = norm.split("/").filter(Boolean);
+  return parts.length > 3 ? `\u2026/${parts.slice(-3).join("/")}` : norm;
+}
+function mergeAccs(list) {
+  const out = /* @__PURE__ */ new Map();
+  for (const { agentId, files } of list) {
+    for (const f of files.values()) {
+      const m = out.get(f.abs);
+      if (!m) {
+        out.set(f.abs, { ...f, hunks: [...f.hunks], agents: f.edits || f.failed ? [agentId] : [] });
+        continue;
+      }
+      m.added += f.added;
+      m.removed += f.removed;
+      m.edits += f.edits;
+      m.failed += f.failed;
+      m.reads += f.reads;
+      m.lastTs = Math.max(m.lastTs, f.lastTs);
+      m.write = m.write === "created" || f.write === "created" ? "created" : m.write ?? f.write;
+      m.hunks.push(...f.hunks);
+      m.hunksDropped += f.hunksDropped;
+      if (f.edits || f.failed) m.agents.push(agentId);
+    }
+  }
+  for (const m of out.values()) {
+    m.hunks.sort((a, b) => a.ts - b.ts);
+    if (m.hunks.length > CHANGE_LIMITS.hunksPerFile) {
+      const drop = m.hunks.length - CHANGE_LIMITS.hunksPerFile;
+      m.hunks.splice(0, drop);
+      m.hunksDropped += drop;
+    }
+  }
+  return out;
+}
+function buildChanges(files, steps, stepsTotal, meta) {
+  const changed = [];
+  const reads = [];
+  let readsTotal = 0;
+  const totals = { files: 0, added: 0, removed: 0, edits: 0, failed: 0 };
+  for (const f of files) {
+    const rel = relPath(f.abs, meta.cwd, meta.home);
+    if (f.edits || f.failed) {
+      const c = {
+        path: rel,
+        name: path14.basename(f.abs),
+        added: f.added,
+        removed: f.removed,
+        edits: f.edits,
+        failed: f.failed,
+        reads: f.reads,
+        lastTs: f.lastTs,
+        write: f.write,
+        hunks: f.hunks.map((h) => ({ ...h, lines: [...h.lines] }))
+      };
+      if (f.hunksDropped) c.hunksDropped = f.hunksDropped;
+      if (f.agents?.length) c.agents = [...f.agents];
+      changed.push(c);
+      totals.failed += f.failed;
+      if (f.edits) {
+        totals.files++;
+        totals.added += f.added;
+        totals.removed += f.removed;
+        totals.edits += f.edits;
+      }
+    } else if (f.reads) {
+      readsTotal++;
+      reads.push({ path: rel, name: path14.basename(f.abs), count: f.reads, lastTs: f.lastTs });
+    }
+  }
+  changed.sort((a, b) => Number(b.edits > 0) - Number(a.edits > 0) || b.lastTs - a.lastTs || a.path.localeCompare(b.path));
+  reads.sort((a, b) => b.lastTs - a.lastTs || a.path.localeCompare(b.path));
+  return {
+    sessionId: meta.sessionId,
+    agentId: meta.agentId,
+    cwd: meta.cwd,
+    files: changed.slice(0, CHANGE_LIMITS.files),
+    filesTotal: changed.length,
+    reads: reads.slice(0, CHANGE_LIMITS.reads),
+    readsTotal,
+    totals,
+    steps: steps.slice(-CHANGE_LIMITS.steps).map((s) => ({ ...s })),
+    stepsTotal,
+    generatedAt: meta.now ?? Date.now()
+  };
+}
+async function sinkFor(f) {
+  let st;
+  try {
+    st = await fs14.stat(f.path);
+  } catch {
+    return null;
+  }
+  let hit = cache4.get(f.path);
+  if (hit && st.size < hit.size) hit = void 0;
+  if (!hit) hit = { offset: 0, mtimeMs: 0, size: 0, sink: new ChangesSink(f.agentId === null) };
+  if (st.size !== hit.offset) {
+    try {
+      hit.offset = await readLines(f.path, hit.offset, hit.sink);
+    } catch {
+      return null;
+    }
+  }
+  hit.size = st.size;
+  hit.mtimeMs = st.mtimeMs;
+  cache4.delete(f.path);
+  cache4.set(f.path, hit);
+  if (cache4.size > CACHE_MAX) cache4.delete(cache4.keys().next().value);
+  return hit.sink;
+}
+async function agentChanges(files, sessionId, agentId, opts = {}) {
+  if (!files.length) return null;
+  const missing = opts.isMissing ?? (() => false);
+  const main = files.find((f2) => f2.agentId === null) ?? null;
+  const baseCwd = main?.cwd ?? files[0].cwd ?? null;
+  const meta = { sessionId, agentId, now: opts.now, home: opts.home };
+  if (agentId === "all") {
+    const list = [];
+    let any = false;
+    for (const f2 of files) {
+      if (missing(f2.path)) continue;
+      const sink2 = await sinkFor(f2);
+      if (!sink2) continue;
+      any = true;
+      list.push({ agentId: f2.agentId ?? "main", files: sink2.files });
+    }
+    const out = buildChanges(mergeAccs(list).values(), [], 0, { ...meta, cwd: baseCwd });
+    if (!any) out.archived = true;
+    return out;
+  }
+  const f = files.find((x) => agentId === "main" ? x.agentId === null : x.agentId === agentId);
+  if (!f) return null;
+  const cwd = f.cwd ?? baseCwd;
+  const sink = missing(f.path) ? null : await sinkFor(f);
+  if (!sink) {
+    const out = buildChanges([], [], 0, { ...meta, cwd });
+    out.archived = true;
+    return out;
+  }
+  return buildChanges(sink.files.values(), sink.steps, sink.stepsTotal, { ...meta, cwd });
+}
+async function sessionAgentChanges(store2, sessionId, agentId) {
+  return agentChanges(store2.sessionFiles(sessionId), sessionId, agentId, { isMissing: (p) => store2.isMissing(p) });
+}
+var CHANGE_LIMITS, CHANGE_TOOLS, TOOL_USE_ID, IS_ERROR, TIMESTAMP, TUR2, ASSISTANT, clip, ChangesSink, cache4, CACHE_MAX;
+var init_changes = __esm({
+  "server/changes.ts"() {
+    "use strict";
+    init_lines();
+    init_util();
+    CHANGE_LIMITS = {
+      /** Steps kept per transcript (newest). */
+      steps: 200,
+      /** Diff previews kept per file (newest). */
+      hunksPerFile: 8,
+      /** Lines per diff preview. */
+      linesPerHunk: 40,
+      /** Characters per previewed line. */
+      lineChars: 200,
+      /** Files returned (newest first). */
+      files: 300,
+      /** Read-only files returned. */
+      reads: 30,
+      /** Calls waiting for their result (a transcript cut short never resolves some). */
+      pending: 2e3,
+      /** Largest old × new middle (in lines) that gets an exact LCS; bigger edits count every line. */
+      lcsCells: 25e4,
+      /** A result line shorter than this is JSON-parsed; longer ones are byte-scanned. */
+      parseResultBelow: 64 * 1024
+    };
+    CHANGE_TOOLS = /* @__PURE__ */ new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+    TOOL_USE_ID = Buffer.from('"tool_use_id":"');
+    IS_ERROR = Buffer.from('"is_error":true');
+    TIMESTAMP = Buffer.from('"timestamp":"');
+    TUR2 = Buffer.from(',"toolUseResult":');
+    ASSISTANT = Buffer.from('"type":"assistant"');
+    clip = (s) => s.length > CHANGE_LIMITS.lineChars ? s.slice(0, CHANGE_LIMITS.lineChars - 1) + "\u2026" : s;
+    ChangesSink = class {
+      constructor(isMain) {
+        this.isMain = isMain;
+      }
+      isMain;
+      files = /* @__PURE__ */ new Map();
+      steps = [];
+      stepsTotal = 0;
+      lastTs = 0;
+      pend = /* @__PURE__ */ new Map();
+      skipped() {
+      }
+      file(abs) {
+        let f = this.files.get(abs);
+        if (!f) this.files.set(abs, f = { abs, added: 0, removed: 0, edits: 0, failed: 0, reads: 0, lastTs: 0, write: null, hunks: [], hunksDropped: 0 });
+        return f;
+      }
+      step(s) {
+        this.stepsTotal++;
+        this.steps.push(s);
+        if (this.steps.length > CHANGE_LIMITS.steps * 2) this.steps = this.steps.slice(-CHANGE_LIMITS.steps);
+      }
+      line(buf) {
+        const head = buf.toString("latin1", 0, Math.min(buf.length, 120));
+        const lead = /^\{"type":"([\w-]+)"/.exec(head)?.[1];
+        if (lead && lead !== "user" && lead !== "assistant") return;
+        if (this.isMain && buf.subarray(0, 1024).indexOf(SIDECHAIN) >= 0) return;
+        const cut = buf.indexOf(TUR2);
+        const isAssistant = (cut >= 0 ? buf.subarray(0, cut) : buf).indexOf(ASSISTANT) >= 0;
+        if (!isAssistant) {
+          if (buf.indexOf(TOOL_USE_ID) >= 0) this.results(buf);
+          return;
+        }
+        const d = parseLine(buf);
+        if (!d || d.type !== "assistant" || !d.message) return;
+        if (this.isMain && d.isSidechain === true) return;
+        const msg = d.message;
+        if (msg.model === "<synthetic>") return;
+        const ts = parseTs(d.timestamp) ?? this.lastTs;
+        if (ts) this.lastTs = Math.max(this.lastTs, ts);
+        for (const b of Array.isArray(msg.content) ? msg.content : []) {
+          if (b?.type === "tool_use") {
+            const id = b.id ? String(b.id) : "";
+            if (id && this.pend.has(id)) continue;
+            const name = String(b.name ?? "");
+            const inp = b.input && typeof b.input === "object" ? b.input : {};
+            const spawn = name === "Agent" || name === "Task";
+            const label = spawn && inp.description ? `${toolLabel(name, inp)}: ${trimText(String(inp.description), 60)}` : toolLabel(name, inp);
+            const step = { ts, kind: spawn ? "spawn" : "tool", tool: name, label, status: "pending" };
+            this.step(step);
+            if (!id) continue;
+            const read = name === "Read" && typeof inp.file_path === "string" ? inp.file_path : null;
+            this.pend.set(id, { ts, name, step, change: changeOf(name, inp, ts), read });
+            if (this.pend.size > CHANGE_LIMITS.pending) this.pend.delete(this.pend.keys().next().value);
+          } else if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) {
+            this.step({ ts, kind: "text", label: trimText(b.text, 160) });
+          }
+        }
+      }
+      /** A user record with tool results: which calls finished, and whether they failed. */
+      results(buf) {
+        const turAt = buf.indexOf(TUR2);
+        const end = turAt >= 0 ? turAt : buf.length;
+        let found = [];
+        let ts = null;
+        if (buf.length < CHANGE_LIMITS.parseResultBelow) {
+          const d = parseLine(buf);
+          if (!d || d.type !== "user" || !Array.isArray(d.message?.content)) return;
+          if (this.isMain && d.isSidechain === true) return;
+          ts = parseTs(d.timestamp);
+          found = d.message.content.filter((x) => x?.type === "tool_result" && x.tool_use_id).map((x) => ({ id: String(x.tool_use_id), error: x.is_error === true }));
+        } else {
+          const at = buf.indexOf(TIMESTAMP);
+          ts = at >= 0 ? parseTs(stringAt(buf, at + TIMESTAMP.length)) : null;
+          const ids = [];
+          for (let i = buf.indexOf(TOOL_USE_ID); i >= 0 && i < end; i = buf.indexOf(TOOL_USE_ID, i + 1)) {
+            const id = stringAt(buf, i + TOOL_USE_ID.length);
+            if (id) ids.push({ id, at: i });
+          }
+          const errs = [];
+          for (let i = buf.indexOf(IS_ERROR); i >= 0 && i < end; i = buf.indexOf(IS_ERROR, i + 1)) errs.push(i);
+          found = ids.map((x, k) => ({
+            id: x.id,
+            error: ids.length === 1 ? errs.length > 0 : errs.some((e) => e > x.at && e < (ids[k + 1]?.at ?? end))
+          }));
+        }
+        if (!found.length) return;
+        ts ??= this.lastTs;
+        if (ts) this.lastTs = Math.max(this.lastTs, ts);
+        let kind = null;
+        if (turAt >= 0) {
+          const tail = buf.toString("latin1", turAt + TUR2.length, Math.min(buf.length, turAt + TUR2.length + 40));
+          kind = tail.startsWith('{"type":"create"') ? "created" : tail.startsWith('{"type":"update"') ? "overwritten" : null;
+        }
+        for (const r of found) {
+          const p = this.pend.get(r.id);
+          if (!p) continue;
+          this.pend.delete(r.id);
+          p.step.status = r.error ? "error" : "ok";
+          if (ts) p.step.endTs = ts;
+          if (p.change) {
+            const f = this.file(p.change.path);
+            if (r.error) {
+              f.failed++;
+              if (!f.edits) f.lastTs = Math.max(f.lastTs, ts || p.ts);
+              continue;
+            }
+            f.added += p.change.added;
+            f.removed += p.change.removed;
+            f.edits++;
+            f.lastTs = Math.max(f.lastTs, ts || p.ts);
+            if (p.change.write) f.write = found.length === 1 && kind ? kind : f.write ?? "written";
+            for (const h of p.change.hunks) f.hunks.push(h);
+            if (f.hunks.length > CHANGE_LIMITS.hunksPerFile) {
+              const drop = f.hunks.length - CHANGE_LIMITS.hunksPerFile;
+              f.hunks.splice(0, drop);
+              f.hunksDropped += drop;
+            }
+          } else if (p.read && !r.error) {
+            const f = this.file(p.read);
+            f.reads++;
+            f.lastTs = Math.max(f.lastTs, ts || p.ts);
+          }
+        }
+      }
+    };
+    cache4 = /* @__PURE__ */ new Map();
+    CACHE_MAX = 32;
+  }
+});
+
+// server/http.ts
+import fs15 from "node:fs";
+import path15 from "node:path";
+function json(res, code, body) {
+  const s = JSON.stringify(body);
+  res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(s);
+}
+function readBody(req, limit = 2e6) {
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      n += c.length;
+      if (n > limit) {
+        reject(new Error(errorText("en").tooLarge));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+function localHost(req) {
+  const h = req.headers.host;
+  if (!h) return true;
+  return LOCAL_NAMES.has(h.replace(/:\d+$/, "").toLowerCase());
+}
+function localOrigin(req) {
+  const o = req.headers.origin;
+  if (!o) return true;
+  try {
+    return LOCAL_NAMES.has(new URL(o).hostname);
+  } catch {
+    return false;
+  }
+}
+function decode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return null;
+  }
+}
+function serveStatic(res, dir, urlPath) {
+  const safe = path15.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, "");
+  let file = path15.join(dir, safe);
+  if (!file.startsWith(dir) || !fs15.existsSync(file) || fs15.statSync(file).isDirectory()) file = path15.join(dir, "index.html");
+  if (!fs15.existsSync(file)) {
+    res.writeHead(404);
+    res.end("dist is not built: run pnpm build");
+    return;
+  }
+  res.writeHead(200, { "content-type": MIME[path15.extname(file)] ?? "application/octet-stream", "cache-control": file.endsWith("index.html") ? "no-store" : "public, max-age=3600" });
+  fs15.createReadStream(file).pipe(res);
+}
+var LOCAL_NAMES, isJson, MIME;
+var init_http = __esm({
+  "server/http.ts"() {
+    "use strict";
+    init_i18n();
+    LOCAL_NAMES = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
+    isJson = (req) => String(req.headers["content-type"] ?? "").includes("application/json");
+    MIME = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "text/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".woff2": "font/woff2",
+      ".json": "application/json",
+      ".ico": "image/x-icon",
+      ".webp": "image/webp"
+    };
+  }
+});
+
+// shared/insights.ts
+function homePage(ins) {
+  return ins.pages?.[0] ?? null;
+}
+function bySavings(a, b) {
+  return (b.estSavingTokens ?? 0) - (a.estSavingTokens ?? 0) || (b.saving?.waitMs ?? 0) - (a.saving?.waitMs ?? 0) || SEV_RANK[a.severity] - SEV_RANK[b.severity] || a.id.localeCompare(b.id);
+}
+function pickOverview(list, n = OVERVIEW_MAX * 4) {
+  return list.filter((i) => {
+    const home = homePage(i);
+    if (!home || home === "limits" || home === "session" || home === "overview") return false;
+    return (i.estSavingTokens ?? 0) > 0 || (i.saving?.waitMs ?? 0) > 0 || i.severity !== "info";
+  }).sort(bySavings).slice(0, n);
+}
+var SEV_RANK, OVERVIEW_MAX;
+var init_insights = __esm({
+  "shared/insights.ts"() {
+    "use strict";
+    SEV_RANK = { high: 0, warn: 1, info: 2 };
+    OVERVIEW_MAX = 3;
   }
 });
 
@@ -11105,6 +11244,7 @@ function createHandler(d) {
         orNotFound(c, await sessionDetail(store2, id, alive, c.lang, alive ? pid?.status ?? null : null), c.err.notFound);
       }
     },
+    { path: "/api/insights/applied", run: (c) => ok(c, appliedResults(store2, settings2.get().recommendations.applied)) },
     {
       path: "/api/insights",
       run: (c) => {
@@ -11181,6 +11321,7 @@ var init_routes = __esm({
     "use strict";
     init_api();
     init_settings();
+    init_applied();
     init_analytics();
     init_changes();
     init_config();

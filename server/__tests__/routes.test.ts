@@ -61,7 +61,7 @@ afterAll(() => {
 describe('reading routes', () => {
   it.each([
     '/api/health', '/api/live', '/api/settings', '/api/about', '/api/events/recent', '/api/analytics/overview',
-    '/api/analytics/attribution', '/api/analytics/sessions', '/api/skills', '/api/insights', '/api/procs',
+    '/api/analytics/attribution', '/api/analytics/sessions', '/api/skills', '/api/insights', '/api/insights/applied', '/api/procs',
     '/api/limits/history', '/api/limits/forecast', '/api/debug/scan', '/api/debug/db',
     `/api/session/${SID}`, `/api/session/${SID}/replay`, `/api/session/${SID}/agent/main/changes`,
   ])('GET %s → 200 JSON, never cached', async (p) => {
