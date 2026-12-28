@@ -143,7 +143,7 @@ In demo mode sounds and cards work on the invented data; browser and system noti
 
 ## Install
 
-Latest release: [v0.2.1](https://github.com/MaxKarasha/clorbit/releases/tag/v0.2.1).
+[Latest release](https://github.com/MaxKarasha/clorbit/releases/latest) · [Changelog](CHANGELOG.md)
 
 Requirements: **Node.js 22.5+** on your `PATH` (Clorbit uses the built-in `node:sqlite`) and Claude Code. macOS and Linux are supported.
 
@@ -176,6 +176,17 @@ The `/clorbit` command takes an optional argument:
 | `/clorbit statusline` | Show how the subscription-limits capture would change your status line (writes nothing). Add `--apply` to write it, `--apply --remove` to undo it, `--apply --create` to make a minimal status line if you have none. See [Subscription limits](#subscription-limits-optional). |
 
 From a shell, the plugin can be managed with `claude plugin enable|disable|uninstall clorbit`. To try it without installing anything: `claude --plugin-dir ./plugin` from a clone.
+
+### Updating
+
+From a shell:
+
+```bash
+claude plugin marketplace update clorbit
+claude plugin update clorbit@clorbit
+```
+
+Then start a new Claude Code session, or run `/clorbit start`: the new version replaces the running server by itself. Sessions that are already open keep the old hooks until they are restarted. Your data in `~/.clorbit` is kept.
 
 ### Uninstall
 
