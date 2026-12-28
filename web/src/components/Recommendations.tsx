@@ -3,7 +3,7 @@
 // Clorbit never changes anything itself: a card offers a prompt to paste into a Claude Code session.
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import type { Insight, InsightPage, InsightPrompts, InsightSaving } from '@shared/api';
-import { doneKey, homePage, OVERVIEW_MAX } from '@shared/insights';
+import { doneKey, homePage, insightTotals, OVERVIEW_MAX } from '@shared/insights';
 import { APPLIED_QUIET_MS } from '@shared/settings';
 import { t, tp, type MsgKey } from '../i18n';
 import { useApi } from '../lib/api';
@@ -47,6 +47,27 @@ function useInsights(page: InsightPage, session: string | undefined, days: numbe
   return useApi<Insight[]>(path);
 }
 
+const OPEN_KEY = 'clorbit.recsOpen';
+/** Strips are folded into one line until opened; the choice holds for every tab and is kept in this browser. */
+function useStripOpen(): [boolean, () => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(OPEN_KEY, open ? '0' : '1');
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  return [open, toggle];
+}
+
 /** Hidden recommendation ids and the actions on them (saved with the settings; in-memory only in demo mode). */
 export function useDismissed() {
   const s = useSettings();
@@ -80,7 +101,9 @@ export default function Recommendations({ page, session }: { page: InsightPage; 
   const q = useInsights(page, session, days);
   const dismissed = useDismissed();
   const [showHidden, setShowHidden] = useState(false);
-  if (!q.data) return null;
+  const [unfolded, toggle] = useStripOpen();
+  // The line keeps its place while the cards load, so the page below does not jump.
+  if (!q.data) return page === 'limits' || q.error ? null : <div className="recs recs--wait" aria-hidden />;
   const top = page === 'overview';
   // The Overview keeps the server's ranking (by savings); a tab puts actionable cards (with a prompt) first.
   const open = q.data.filter((i) => !dismissed.isDone(i.id));
@@ -90,31 +113,50 @@ export default function Recommendations({ page, session }: { page: InsightPage; 
   if (!visible.length && !hidden.length) return null;
   const shown = visible.slice(0, top ? OVERVIEW_MAX : STRIP_MAX);
   const more = visible.length - shown.length;
-  const title = top ? t('rec.topTitle') : page === 'session' ? t('rec.sessionTitle') : page === 'limits' ? t('rec.limitsTitle') : t('rec.title');
+  // The limits panel's cards are part of the panel: always open.
+  const fold = page !== 'limits';
+  const isOpen = !fold || unfolded;
+  const totals = insightTotals(visible);
+  const worst = visible.reduce<Insight | null>((a, b) => (a && REC_SEV[a.severity].rank <= REC_SEV[b.severity].rank ? a : b), null);
   return (
     <section className={cx('recs', `recs--${page}`, q.refreshing && 'is-refreshing')} aria-labelledby={`recs-${page}`} data-recs={page}>
-      <div className="recs__head">
-        <h2 className="recs__title" id={`recs-${page}`}>
-          {title}
-          {!top && visible.length > 0 && <span className="recs__count mono">{fmtInt(visible.length)}</span>}
+      {fold ? (
+        <h2 className="recs__bar-h" id={`recs-${page}`}>
+          <button type="button" className="recs__bar" aria-expanded={isOpen} onClick={toggle}>
+            <span className={cx('rec__chev', isOpen && 'is-open')} aria-hidden>
+              ›
+            </span>
+            {worst && <span className="dot" style={{ background: REC_SEV[worst.severity].color }} />}
+            <span className="recs__bar-n">{visible.length ? tp('rec.barCount', visible.length) : t('rec.barNone')}</span>
+            {totals.tokens > 0 && <span className="recs__bar-save mono">{t('rec.barSave', { n: fmtTokens(totals.tokens) })}</span>}
+            {!isOpen && shown[0] && <span className="recs__bar-first">{shown[0].title}</span>}
+          </button>
         </h2>
-        <p className="recs__hint">{t(top ? 'rec.topHint' : 'rec.hint')}</p>
-      </div>
-      {shown.length > 0 && (
+      ) : (
+        <div className="recs__head">
+          <h2 className="recs__title" id={`recs-${page}`}>
+            {t('rec.limitsTitle')}
+            {visible.length > 0 && <span className="recs__count mono">{fmtInt(visible.length)}</span>}
+          </h2>
+          <p className="recs__hint">{t('rec.hint')}</p>
+        </div>
+      )}
+      {isOpen && fold && <p className="recs__hint">{t(top ? 'rec.topHint' : 'rec.hint')}</p>}
+      {isOpen && shown.length > 0 && (
         <div className={cx('recs__grid', top && 'recs__grid--top')}>
           {shown.map((ins, i) => (
             <RecommendationCard key={ins.id} ins={ins} index={i} compact showPage={top} onHide={() => dismissed.hide(ins.id)} onDone={session ? undefined : () => dismissed.apply(ins)} />
           ))}
         </div>
       )}
-      {showHidden && hidden.length > 0 && (
+      {isOpen && showHidden && hidden.length > 0 && (
         <div className="recs__grid recs__grid--hidden">
           {hidden.map((ins, i) => (
             <RecommendationCard key={ins.id} ins={ins} index={i} compact hidden onShow={() => dismissed.show(ins.id)} />
           ))}
         </div>
       )}
-      {(more > 0 || hidden.length > 0 || top) && (
+      {isOpen && (more > 0 || hidden.length > 0 || top) && (
         <div className="recs__foot">
           {top ? (
             <button type="button" className="recs__link" onClick={() => navigate('/insights')}>

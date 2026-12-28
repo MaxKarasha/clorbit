@@ -330,7 +330,6 @@ export default {
   'insights.filterOther': 'Інше',
   'insights.filterAria': 'Показати рекомендації однієї вкладки',
   // Recommendations strip (components/Recommendations.tsx)
-  'rec.title': 'Рекомендації',
   'rec.hint': 'Оцінки за твоєю історією. Clorbit ніколи не змінює налаштувань сам: скопіюй промпт — і Claude зробить зміну в сесії.',
   'rec.sev.high': 'Важливо',
   'rec.sev.warn': 'Варто глянути',
@@ -376,10 +375,8 @@ export default {
   'rec.more': 'ще {n} — на сторінці інсайтів|ще {n} — на сторінці інсайтів|ще {n} — на сторінці інсайтів',
   'rec.seeAlso': 'Дивись «{page}» →',
   'rec.evidence': 'Докази',
-  'rec.topTitle': 'Головні рекомендації',
   'rec.topHint': 'Найбільша оцінена економія з усіх вкладок; кожна картка веде на свою вкладку.',
   'rec.allLink': 'Усі рекомендації →',
-  'rec.sessionTitle': 'Рекомендації для цієї сесії',
   'rec.limitsTitle': 'Що з цим робити',
   'rec.open': 'Відкрити «{page}» →',
   'rec.pageTip': 'З вкладки «{page}»',
@@ -453,4 +450,7 @@ export default {
   'applied.unmeasured': 'немає з чим порівняти',
   'applied.undo': 'Скасувати',
   'applied.undoTip': 'Прибрати позначку й знову показати рекомендацію',
+  'rec.barCount': '{n} рекомендація|{n} рекомендації|{n} рекомендацій',
+  'rec.barNone': 'Немає відкритих рекомендацій',
+  'rec.barSave': '≈ {n} токенів економії',
 } satisfies Record<keyof typeof en, string>;

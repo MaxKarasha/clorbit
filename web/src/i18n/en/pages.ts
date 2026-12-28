@@ -329,7 +329,6 @@ export default {
   'insights.filterOther': 'Other',
   'insights.filterAria': 'Show the recommendations of one tab',
   // Recommendations strip (components/Recommendations.tsx)
-  'rec.title': 'Recommendations',
   'rec.hint': 'Estimates from your history. Clorbit never changes your settings: copy a prompt and Claude makes the change in a session.',
   'rec.sev.high': 'Important',
   'rec.sev.warn': 'Worth a look',
@@ -375,10 +374,8 @@ export default {
   'rec.more': '+{n} more on the Insights page|+{n} more on the Insights page',
   'rec.seeAlso': 'See {page} →',
   'rec.evidence': 'Evidence',
-  'rec.topTitle': 'Top recommendations',
   'rec.topHint': 'The biggest estimated savings across all tabs; each card links to its tab.',
   'rec.allLink': 'All recommendations →',
-  'rec.sessionTitle': 'Recommendations for this session',
   'rec.limitsTitle': 'What to do about it',
   'rec.open': 'Open {page} →',
   'rec.pageTip': 'From the {page} tab',
@@ -452,4 +449,7 @@ export default {
   'applied.unmeasured': 'nothing to compare',
   'applied.undo': 'Undo',
   'applied.undoTip': 'Forget this mark and show the recommendation again',
+  'rec.barCount': '{n} recommendation|{n} recommendations',
+  'rec.barNone': 'No open recommendations',
+  'rec.barSave': '≈ {n} tokens to save',
 } satisfies Record<string, string>;

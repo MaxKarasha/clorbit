@@ -15,6 +15,7 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- **Analytics tabs show their data first.** The recommendations of a tab are folded into one line — how many, what they would save, the first one's title — and open with a click; the choice is remembered. The data used to start below the first screen on most tabs.
 - **Analytics tabs open faster while agents work.** The cards built from hook events read only the events they need instead of the whole log, only on the tabs that show them, and are refreshed at most every 5 minutes (they describe days of history). On a log of 390K events this takes about 0.3 s instead of 2 s, and no longer after every new event.
 
 ### Fixed

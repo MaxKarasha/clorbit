@@ -2882,3 +2882,15 @@
 .applied__row--better .applied__verdict { color: #4fe0b0; }
 .applied__row--worse .applied__verdict { color: var(--c-danger); }
 @media (max-width: 720px) { .applied__row { grid-template-columns: minmax(0, 1fr) auto; } .applied__val { grid-column: 1; grid-row: 2; align-items: flex-start; text-align: left; } }
+
+/* The recommendations of a tab, folded into one line: the data comes first. */
+.recs__bar-h { margin: 0; font: inherit; }
+.recs__bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--glass-soft); color: var(--text-dim); font: 400 13.5px var(--font-ui); text-align: left; cursor: pointer; }
+.recs__bar:hover { border-color: var(--border-strong); background: var(--glass-hover); }
+.recs__bar:focus-visible { outline: 2px solid var(--c-working); outline-offset: 2px; }
+.recs__bar .dot { flex: none; }
+.recs__bar-n { flex: none; font-weight: 600; color: var(--text); }
+.recs__bar-save { flex: none; color: #4fe0b0; font-size: 12.5px; }
+.recs__bar-first { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.recs--wait { min-height: 44px; }
+@media (max-width: 720px) { .recs__bar-first { display: none; } }
