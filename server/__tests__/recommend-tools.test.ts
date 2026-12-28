@@ -354,6 +354,7 @@ describe('Subagents tab', () => {
     expect(c.targets!.map((x) => x.key)).toEqual(['acme:researcher', 'code-reviewer', 'Explore']);
     // Opus 5.5 → Sonnet 5.5: half the cost; the period is half of their tokens.
     expect(modelPrice('claude-opus-5-5')).toBe(4);
+    expect(modelPrice('claude-opus-5-6')).toBe(4);
     expect(SONNET_PRICE / modelPrice('claude-opus-5-5')!).toBe(0.5);
     expect(c.saving!.costShare).toBeCloseTo(0.5);
     const tokens = [...store.files.values()].filter((f) => ['Explore', 'acme:researcher', 'code-reviewer'].includes(f.meta?.agentType ?? '')).reduce((n, f) => n + f.total.reduce((a, b) => a + b, 0), 0);

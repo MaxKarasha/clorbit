@@ -7100,7 +7100,7 @@ function modelPrice(model) {
   const m = model.toLowerCase();
   if (/fable-5-2|mythos-5-2/.test(m)) return 8;
   if (/fable|mythos/.test(m)) return 10;
-  if (/opus-5-5/.test(m)) return 4;
+  if (/opus-5-[56]/.test(m)) return 4;
   if (/opus-(5|4-[5-9])/.test(m)) return 5;
   if (/opus/.test(m)) return 15;
   if (/sonnet-5/.test(m)) return 2;

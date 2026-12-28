@@ -25,7 +25,7 @@ export function modelPrice(model: string): number | null {
   const m = model.toLowerCase();
   if (/fable-5-2|mythos-5-2/.test(m)) return 8;
   if (/fable|mythos/.test(m)) return 10;
-  if (/opus-5-5/.test(m)) return 4;
+  if (/opus-5-[56]/.test(m)) return 4;
   if (/opus-(5|4-[5-9])/.test(m)) return 5;
   if (/opus/.test(m)) return 15; // Opus 4 / 4.1, Claude 3 Opus
   if (/sonnet-5/.test(m)) return 2;
@@ -35,7 +35,7 @@ export function modelPrice(model: string): number | null {
   if (/haiku/.test(m)) return 0.8;
   return null;
 }
-/** What `model: sonnet` runs on the Anthropic API (Claude Sonnet 5.5). */
+/** What `model: sonnet` runs on the Anthropic API (Claude Sonnet 5.6). */
 export const SONNET_PRICE = 2;
 const isTopTier = (model: string) => /opus|fable|mythos/i.test(model) && (modelPrice(model) ?? 0) > SONNET_PRICE;
 
