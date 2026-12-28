@@ -77,6 +77,10 @@ Claude Code deletes transcripts older than 30 days by default. When a known tran
 
 Analytics are computed in memory from the summaries and memoized per store version, range and language.
 
+## Waiting queue
+
+`web/src/inbox/model.ts` (pure, unit-tested) builds the queue from the live snapshot the page already has: `queueOf` puts waiting sessions first (longest wait on top; what is asked comes from the waiting agent's pending call, `AskUserQuestion` labels carry the question), then ones with the answer ready, by cache expiry. `store.ts` keeps the last snapshot (NotificationCenter passes on every one it sees, on any page) and notices an absence: the time of the last click or key is in `localStorage`, and after 30 min without one the next asks `GET /api/since?ts=` (`server/since.ts`, computed from the summaries in memory) once.
+
 ## Search
 
 `GET /api/search` (`searchMeta` in `server/search.ts`) matches titles, projects, ids and skill names in memory. `GET /api/search/text` asks `TextSearch`, which starts one worker thread (`search-worker.ts`; in the bundle the same file with `workerData.role = 'search'`) with the first search and terminates it after 5 minutes without one. The worker owns `search.db` (`search-index.ts`): `files` (path, size, byte offset), `docs` (time, role, cleaned text) and an external-content FTS5 table over them. A sync runs when the store's version changed since the last one: it reads new bytes only, re-reads a transcript that got shorter, and drops the rows of deleted ones; queries are answered between files, and the response's `indexing` tells the palette to ask again. Lines are classified by bytes, so tool results (nearly all of the volume) are never decoded. The palette (`web/src/palette/`) is a lazy chunk.

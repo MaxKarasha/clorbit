@@ -7,6 +7,8 @@ import { NotifyDetector, type DetectResult, type NotifyEvent } from '@shared/not
 import { locale, t, useLang, withLang } from '../i18n';
 import { useDemo } from '../lib/demo';
 import { getAbout, getSettings, loadAbout, updateSettings, useSettings } from '../lib/settings';
+import Inbox, { WelcomeBack } from '../inbox/Inbox';
+import { inboxSnapshot, resetInbox, watchPresence } from '../inbox/store';
 import { canOpen, feed, openNotification } from './feed';
 import { channelsFor, EVENT_COLOR, eventLabel, notifyBody, pruneToasts, pushToast, type Toast } from './rules';
 import { playSound, unlockAudioOnGesture } from './sound';
@@ -83,6 +85,7 @@ export default function NotificationCenter() {
   // Where each live session's terminal is, for the "Open in …" button on waiting cards.
   const terminals = useRef(new Map<string, TerminalInfo | null | undefined>());
   const learn = (s: LiveSnapshot) => {
+    inboxSnapshot(s);
     terminals.current = new Map(s.sessions.map((x) => [x.sessionId, x.alive ? x.terminal : null]));
   };
   const nextId = useRef(0);
@@ -97,6 +100,8 @@ export default function NotificationCenter() {
   useEffect(() => {
     detector.current = new NotifyDetector(includeAutomated);
     setToasts([]);
+    resetInbox();
+    return watchPresence();
   }, [demo]);
 
   // The tab title and favicon badge: on every update below, and when the language or the data source changes.
@@ -168,7 +173,10 @@ export default function NotificationCenter() {
   const clock = (ts: number) => new Date(ts).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 
   return (
+    <>
+    <Inbox />
     <section className="toasts" aria-label={t('toast.region')} aria-live="polite">
+      <WelcomeBack />
       {toasts.map((x) => (
         <div key={x.id} className={`toast toast--${x.type}`} style={{ ['--acc' as string]: EVENT_COLOR[x.type] }} role={x.type === 'session_waiting' ? 'alert' : 'status'}>
           <button
@@ -203,5 +211,6 @@ export default function NotificationCenter() {
         </div>
       ))}
     </section>
+    </>
   );
 }

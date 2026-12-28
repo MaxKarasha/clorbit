@@ -4,6 +4,7 @@ import { dataFiveHour, fiveHourWindow } from '@shared/plan';
 import PlanBadge, { planLabel } from '../components/PlanBadge';
 import { t } from '../i18n';
 import { forecastView, SEV_COLOR, whenText, type Severity } from '../lib/forecast';
+import { toggleInbox } from '../inbox/store';
 import { openSettings } from '../lib/settings';
 import { fmtPct, fmtTok, tSum } from './format';
 
@@ -154,7 +155,15 @@ export default function StatusMetrics({ snap }: { snap: LiveSnapshot }) {
       <div className="gx-metric sessions">
         <label>{t('gx.bar.sessions')}</label>
         <strong>{tt.activeSessions}<em>{t('gx.bar.live')}</em></strong>
-        <span><i className="dot work" />{t('gx.bar.working', { n: tt.workingSessions })} {tt.waitingSessions > 0 && <b className="wait"><i className="dot wait" />{t('gx.bar.waiting', { n: tt.waitingSessions })}</b>}</span>
+        {/* Waiting comes first: it is the part that must survive a narrow bar. */}
+        <span>
+          {tt.waitingSessions > 0 && (
+            <button type="button" className="gx-waitbtn" onClick={toggleInbox} title={t('ibx.title')} data-inbox-toggle>
+              <i className="dot wait" />{t('gx.bar.waiting', { n: tt.waitingSessions })}
+            </button>
+          )}
+          <i className="dot work" />{t('gx.bar.working', { n: tt.workingSessions })}
+        </span>
       </div>
       <div className="gx-metric subagents">
         <label>{t('gx.bar.subagents')}</label>

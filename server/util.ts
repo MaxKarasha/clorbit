@@ -107,6 +107,8 @@ export function toolLabel(name: string, input: any): string {
     case 'WebSearch': return inp.query ? `WebSearch "${short(inp.query, 40)}"` : 'WebSearch';
     case 'ToolSearch': return inp.query ? `ToolSearch ${short(inp.query, 40)}` : 'ToolSearch';
     case 'TodoWrite': return 'TodoWrite';
+    // The question itself: a waiting session shows what it asks.
+    case 'AskUserQuestion': { const q = short(inp.questions?.[0]?.question, 160); return q ? `AskUserQuestion "${q}"` : name; }
   }
   const m = mcpSplit(name);
   if (m) return `${m.server} · ${m.tool}`;

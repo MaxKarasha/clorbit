@@ -8,6 +8,9 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 
 - **Search everything (⌘K / Ctrl+K).** One box over pages, sessions (title, project, id), skills and what was said in conversations — your prompts and the agents' answers. Enter opens the session; ⌘↵ copies `cd <folder> && claude --resume <id>`, which the Session page now offers too. The text index is built the first time you search, by a worker that stops after 5 minutes without a search, so Clorbit costs nothing extra while you are not searching.
 
+- **"Waiting for you" queue.** Click "2 waiting" in the galaxy's status bar (or the orange counter on the analytics pages, or find it with ⌘K): every session that needs you in one list, the longest wait first, with what it asks — the command, or the text of its question — and "Open in …" for its terminal. Below it, sessions whose answer is ready, the nearest cache expiry first.
+- **Since your last visit.** After half an hour without a click in Clorbit a quiet card, and the queue panel, say what happened meanwhile: which sessions worked, how many tokens and subagents, how many automated runs.
+
 ### Fixed
 
 - **A malformed request target no longer stops the server.** A request for `//` threw outside the error handling and ended the process; any page open in the browser could cause it. It now gets a 400, as do malformed escapes in session ids (they were a 500).

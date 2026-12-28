@@ -1,11 +1,12 @@
 // Side panels of the galaxy (session, agent, cluster) and the legend; the session and agent ones also serve the time machine.
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { AgentNode, LiveSession } from '@shared/api';
 import RenameTitle from '../components/RenameTitle';
 import TerminalButton from '../components/TerminalButton';
 import { projectColor } from '../console/store';
 import { t, tp, type MsgKey } from '../i18n';
 import { href } from '../lib/router';
+import { useClock } from '../lib/useClock';
 import { prettyModel, short, type GalaxyEngine } from './engine';
 import { fmtAgo, fmtDur, fmtTok, tSum } from './format';
 import { isCowork, type ClusterInfo } from './plan';
@@ -62,16 +63,6 @@ function PanelClose({ onClose }: { onClose: () => void }) {
 
 /** A pinned body (act unpins it) or one just unpinned (act pins it back where it was). */
 export type PinState = { pinned: boolean; act: () => void };
-
-/** Re-renders every `ms` so countdowns move between snapshots. */
-function useClock(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(id);
-  }, [ms]);
-  return now;
-}
 
 const hhmm = (ts: number) => new Date(ts).toTimeString().slice(0, 5);
 

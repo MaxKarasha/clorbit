@@ -78,6 +78,13 @@
   .brand__name {
     display: none;
   }
+  /* Room for the waiting counter, so that it never pushes the bar into a second row. */
+  .topnav__right {
+    gap: 8px;
+  }
+  .topnav .range__btn {
+    padding-inline: 8px;
+  }
 }
 @media (max-width: 1400px) {
   .topnav__tabs {
@@ -2856,4 +2863,4 @@
 .cmdk-btn:focus-visible { outline: 2px solid var(--c-working); outline-offset: 2px; }
 .cmdk-btn svg { width: 15px; height: 15px; }
 .cmdk-btn kbd { font: 500 11px var(--font-mono); }
-@media (max-width: 1400px) { .cmdk-btn kbd { display: none; } }
+@media (max-width: 1560px) { .cmdk-btn kbd { display: none; } }

@@ -1456,6 +1456,11 @@ function toolLabel(name, input) {
       return inp.query ? `ToolSearch ${short(inp.query, 40)}` : "ToolSearch";
     case "TodoWrite":
       return "TodoWrite";
+    // The question itself: a waiting session shows what it asks.
+    case "AskUserQuestion": {
+      const q2 = short(inp.questions?.[0]?.question, 160);
+      return q2 ? `AskUserQuestion "${q2}"` : name;
+    }
   }
   const m = mcpSplit(name);
   if (m) return `${m.server} \xB7 ${m.tool}`;
@@ -10845,6 +10850,58 @@ var init_session_detail = __esm({
   }
 });
 
+// server/since.ts
+function sinceReport(store2, live2, since, kindOf, now = Date.now()) {
+  const from = Math.min(now, Math.max(now - SINCE_MAX_MS, since));
+  const by = /* @__PURE__ */ new Map();
+  for (const f of store2.files.values()) {
+    if (f.lastTs < from) continue;
+    const l = by.get(f.sessionId);
+    if (l) l.push(f);
+    else by.set(f.sessionId, [f]);
+  }
+  const status = new Map(live2.sessions.map((s) => [s.sessionId, s.status]));
+  const out = { since: from, now, sessions: [], sessionsTotal: 0, tokens: 0, automated: { sessions: 0, tokens: 0 } };
+  const list = [];
+  for (const [id, files] of by) {
+    const t = zeroT4();
+    for (const f of files) tokensSince(f, from, t);
+    const tokens = sumT4(t);
+    const main = store2.mainOf(id);
+    if (kindOf(id, main) === "automated") {
+      out.automated.sessions++;
+      out.automated.tokens += tokens;
+      continue;
+    }
+    out.tokens += tokens;
+    const any = main ?? files[0];
+    list.push({
+      sessionId: id,
+      title: sessionTitle(main),
+      project: projectOf(any.cwd, any.projectDir),
+      status: status.get(id) ?? "stopped",
+      tokens,
+      subagents: files.filter((f) => f.agentId !== null && f.firstTs >= from).length,
+      lastActivity: Math.max(...files.map((f) => f.lastTs))
+    });
+  }
+  list.sort((a, b) => b.tokens - a.tokens || b.lastActivity - a.lastActivity);
+  out.sessionsTotal = list.length;
+  out.sessions = list.slice(0, MAX_SESSIONS2);
+  return out;
+}
+var MAX_SESSIONS2, SINCE_MAX_MS;
+var init_since = __esm({
+  "server/since.ts"() {
+    "use strict";
+    init_live();
+    init_titles();
+    init_util();
+    MAX_SESSIONS2 = 8;
+    SINCE_MAX_MS = 14 * 864e5;
+  }
+});
+
 // server/routes.ts
 function guarded(guard, { req, res, err }) {
   if (guard !== "any" && !localOrigin(req)) {
@@ -11038,6 +11095,7 @@ function createHandler(d) {
     },
     { path: "/api/search", run: (c) => ok(c, searchMeta(store2, searchQuery(c.q))) },
     { path: "/api/search/text", run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
+    { path: "/api/since", run: (c) => ok(c, sinceReport(store2, live2.snapshot(c.lang), Number(c.q.get("ts")) || Date.now(), (id, main) => live2.kindOf(id, main).kind)) },
     { path: "/api/procs", run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: "/api/limits/history", run: (c) => {
       const r = parseTsRange(c.q);
@@ -11107,6 +11165,7 @@ var init_routes = __esm({
     init_replay2();
     init_search();
     init_session_detail();
+    init_since();
     init_skills();
     init_skills_api();
     SESSION_ID2 = /^[\w-]{8,64}$/;
@@ -11711,7 +11770,7 @@ function ftsQuery(q2) {
   const words = q2.normalize("NFC").match(/[\p{L}\p{N}_]+/gu) ?? [];
   return words.length ? words.slice(0, 12).map((w) => `"${w}"*`).join(" ") : null;
 }
-var VERSION2, MAX_TEXT2, MAX_SESSIONS2, MARK, ASSISTANT2, USER, TOOL_RESULT2, TEXT2, HEAD3, TextSink, SearchIndex;
+var VERSION2, MAX_TEXT2, MAX_SESSIONS3, MARK, ASSISTANT2, USER, TOOL_RESULT2, TEXT2, HEAD3, TextSink, SearchIndex;
 var init_search_index = __esm({
   "server/search-index.ts"() {
     "use strict";
@@ -11720,7 +11779,7 @@ var init_search_index = __esm({
     init_util();
     VERSION2 = 1;
     MAX_TEXT2 = 2e4;
-    MAX_SESSIONS2 = 20;
+    MAX_SESSIONS3 = 20;
     MARK = { open: "", close: "" };
     ASSISTANT2 = Buffer.from('"type":"assistant"');
     USER = Buffer.from('"type":"user"');
@@ -11820,7 +11879,7 @@ var init_search_index = __esm({
         }
       }
       /** Sessions where every word was said in one message, the latest mention first. */
-      query(q2, limit = MAX_SESSIONS2) {
+      query(q2, limit = MAX_SESSIONS3) {
         const match = ftsQuery(q2);
         if (!match) return [];
         const rows = this.db.prepare(`

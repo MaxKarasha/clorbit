@@ -5,6 +5,7 @@ import { resumeCommand } from '@shared/resume';
 import { NAV } from '../components/Layout';
 import { cx } from '../components/ui';
 import { t, tp, type MsgKey } from '../i18n';
+import { openInbox } from '../inbox/store';
 import { apiGet } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { fmtAgo, fmtInt } from '../lib/format';
@@ -53,7 +54,7 @@ export default function CommandPalette() {
   }, [words]);
 
   const pages = useMemo(() => [{ label: t('nav.galaxy'), path: '/' }, ...NAV.map((n) => ({ label: t(n.labelKey), path: n.path }))], []);
-  const groups = buildGroups(q, pages, meta, text);
+  const groups = buildGroups(q, pages, t('ibx.title'), meta, text);
   const items = groups.flatMap((g) => g.items);
   const current = items.find((i) => i.id === active) ?? items[0] ?? null;
 
@@ -61,7 +62,8 @@ export default function CommandPalette() {
 
   const open = (i: Item) => {
     closePalette(false);
-    if (i.kind === 'page') navigate(i.path);
+    if (i.kind === 'queue') openInbox();
+    else if (i.kind === 'page') navigate(i.path);
     else if (i.kind === 'skill') navigate('/analytics/attribution', { skill: i.skill });
     else navigate(`/session/${encodeURIComponent(i.s.sessionId)}`);
   };
@@ -139,7 +141,7 @@ export default function CommandPalette() {
 }
 
 function Row({ i }: { i: Item }) {
-  if (i.kind === 'page') return <span className="cmdk__main"><b>{i.label}</b></span>;
+  if (i.kind === 'page' || i.kind === 'queue') return <span className="cmdk__main"><b>{i.label}</b></span>;
   if (i.kind === 'skill') return <span className="cmdk__main"><b className="mono">{i.label}</b><small>{i.group}</small></span>;
   return (
     <span className="cmdk__main">

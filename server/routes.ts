@@ -22,6 +22,7 @@ import { sessionReplay } from './replay';
 import { searchMeta, type TextSearch } from './search';
 import { sessionDetail } from './session-detail';
 import type { SettingsStore } from './settings';
+import { sinceReport } from './since';
 import { skillInventory } from './skills';
 import { skillDetail, skillFile, skillsReport } from './skills-api';
 import type { Store } from './store';
@@ -236,6 +237,7 @@ export function createHandler(d: RouteDeps): http.RequestListener {
     },
     { path: '/api/search', run: (c) => ok(c, searchMeta(store, searchQuery(c.q))) },
     { path: '/api/search/text', run: async (c) => ok(c, await d.textSearch.query(searchQuery(c.q))) },
+    { path: '/api/since', run: (c) => ok(c, sinceReport(store, live.snapshot(c.lang), Number(c.q.get('ts')) || Date.now(), (id, main) => live.kindOf(id, main).kind)) },
     { path: '/api/procs', run: async (c) => ok(c, await d.procs.report(c.lang)) },
     { path: '/api/limits/history', run: (c) => { const r = parseTsRange(c.q); ok(c, d.limitsLog.history(r.from, r.to)); } },
     { path: '/api/limits/forecast', run: (c) => ok(c, d.forecaster.get(readLimits().limits)) },

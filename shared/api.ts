@@ -563,6 +563,21 @@ export interface SearchTextReport {
   indexing: { done: number; total: number } | null;
 }
 
+// ---------- Since your last visit ----------
+
+export interface SinceSession { sessionId: string; title: string | null; project: string; status: SessionStatus; tokens: number; subagents: number; lastActivity: number }
+
+/** GET /api/since?ts= — sessions active after `ts` (at most 14 days back). Token sums have hour precision. */
+export interface SinceReport {
+  since: number;
+  now: number;
+  /** Interactive sessions, the most tokens first; at most 8 of `sessionsTotal`. */
+  sessions: SinceSession[];
+  sessionsTotal: number;
+  tokens: number;
+  automated: { sessions: number; tokens: number };
+}
+
 // ---------- Replay (time machine) ----------
 
 /**
@@ -901,6 +916,7 @@ export interface AboutInfo {
 //   POST /api/skills/:id/open                  → SkillOpenResult (body SkillOpenRequest; a local page only)
 //   /api/search?q=                              → SearchReport (sessions by title/project/id, skills; no q: recent sessions)
 //   /api/search/text?q=                         → SearchTextReport (what was said in sessions; starts the search worker)
+//   /api/since?ts=                              → SinceReport (what happened after `ts`)
 //   POST /api/notify/test                       → shows one test system notification ({ ok, error? })
 //   /api/procs                                  → ProcsReport (processes started by sessions; macOS and Linux)
 //   POST /api/procs/stop                        → ProcStopResult (body ProcStopRequest; a local page only; sent only

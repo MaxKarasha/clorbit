@@ -101,6 +101,12 @@ describe('reading routes', () => {
     expect(hits).toMatchObject([{ sessionId: SID }]);
   });
 
+  it('since: sessions active after a moment, and nothing for a later one', async () => {
+    const at = async (ts: number) => (await (await req(`/api/since?ts=${ts}`)).json()) as { sessionsTotal: number; tokens: number; sessions: { sessionId: string }[] };
+    expect(await at(Date.now() - 2 * 3_600_000)).toMatchObject({ sessionsTotal: 1, tokens: 25, sessions: [{ sessionId: SID }] });
+    expect(await at(Date.now())).toMatchObject({ sessionsTotal: 0, tokens: 0 });
+  });
+
   it('unknown skills and routes are 404, other methods 405', async () => {
     expect(await status('/api/skills/nope')).toBe(404);
     expect(await status('/api/skills/nope/file?rel=a')).toBe(404);

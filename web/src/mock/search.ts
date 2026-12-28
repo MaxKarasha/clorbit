@@ -1,5 +1,5 @@
 // Demo data of the ⌘K palette: the demo sessions' titles, plus invented things said in them.
-import type { Range, SearchReport, SearchSession, SearchTextReport, SessionSummary } from '@shared/api';
+import type { Range, SearchReport, SearchSession, SearchTextReport, SessionSummary, SinceReport } from '@shared/api';
 import { mockSessions } from './fixtures';
 import { mockSkills } from './skills';
 
@@ -33,4 +33,12 @@ export function mockSearchText(q: string, range: Range): SearchTextReport {
     return [{ sessionId: s.sessionId, ts: s.endedAt, role: 'assistant' as const, agentId: null, count: 1 + (i % 3), snippet, session: card(s) }];
   });
   return { hits, indexing: null };
+}
+
+export function mockSince(ts: number, range: Range): SinceReport {
+  const list = mockSessions(range).slice(0, 5);
+  return {
+    since: ts, now: Date.now(), sessionsTotal: list.length, tokens: list.reduce((n, s) => n + s.total, 0), automated: { sessions: 14, tokens: 3_200_000 },
+    sessions: list.map((s, i) => ({ sessionId: s.sessionId, title: s.title, project: s.project, status: i ? 'stopped' : 'idle', tokens: s.total, subagents: s.subagents, lastActivity: s.endedAt })),
+  };
 }
