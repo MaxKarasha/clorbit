@@ -12,6 +12,10 @@ All notable changes to Clorbit are listed here. The format follows [Keep a Chang
 - **Since your last visit.** After half an hour without a click in Clorbit a quiet card, and the queue panel, say what happened meanwhile: which sessions worked, how many tokens and subagents, how many automated runs.
 - **Help for a pause.** A paused session with 50K+ tokens of context shows what coming back costs once its prompt cache expires (from the model's cache prices) and offers two prompts to copy: a `/compact` with a focus while the cache is warm, and a **handoff** for a new session — the goal, your last requests, the changed files and the last answer, put together by Clorbit without a single token from the old session. In the session panel, the waiting queue and on the Session page.
 
+### Changed
+
+- **Analytics tabs open faster while agents work.** The cards built from hook events read only the events they need instead of the whole log, only on the tabs that show them, and are refreshed at most every 5 minutes (they describe days of history). On a log of 390K events this takes about 0.3 s instead of 2 s, and no longer after every new event.
+
 ### Fixed
 
 - **A malformed request target no longer stops the server.** A request for `//` threw outside the error handling and ended the process; any page open in the browser could cause it. It now gets a 400, as do malformed escapes in session ids (they were a 500).

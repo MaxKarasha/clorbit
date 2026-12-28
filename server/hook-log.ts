@@ -6,6 +6,8 @@ export const HOOK_RETENTION_MS = 90 * 24 * 3_600_000;
 export const MAX_PAYLOAD_BYTES = 4096;
 /** A single wait longer than this is treated as "walked away", and capped. */
 export const WAIT_CAP_MS = 6 * 3_600_000;
+/** Newest tool events read to learn how long calls take (HookLog.permissionEvents). */
+const RUN_SAMPLE = 20_000;
 
 export interface HookRow {
   ts: number;
@@ -269,37 +271,65 @@ export class HookLog {
     return !!this.db.stmt('SELECT 1 AS x FROM hook_events WHERE ts >= ? AND ts < ? LIMIT 1').get(from, to);
   }
 
-  /** Events for approved permission prompts in [from, to) (see `approvals`). */
+  /**
+   * Events for approved permission prompts in [from, to) (see `approvals`): what happened in the session from each
+   * prompt to the end of that turn, plus the newest RUN_SAMPLE tool calls, which are enough to tell how long a call
+   * takes without a prompt (their median is subtracted from the wait).
+   */
   permissionEvents(from: number, to: number): PermEvent[] {
     if (!this.db) return [];
     this.flush();
-    const rows = this.db.stmt(`SELECT ts, session_id, event, tool,
+    const cols = `id, ts, session_id, event, tool,
         json_extract(payload_json, '$.tool_use_id') AS tuid,
         json_extract(payload_json, '$.tool_input.command') AS command,
         json_extract(payload_json, '$.tool_input.url') AS url,
         COALESCE(json_extract(payload_json, '$.tool_input.file_path'), json_extract(payload_json, '$.tool_input.path')) AS path,
-        json_extract(payload_json, '$.cwd') AS cwd
-      FROM hook_events
-      WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
-        AND event IN ('PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
-      ORDER BY ts, id`).all(from, to) as Record<string, unknown>[];
+        json_extract(payload_json, '$.cwd') AS cwd`;
+    const requests = this.db.stmt("SELECT session_id, ts FROM hook_events WHERE ts >= ? AND ts < ? AND event = 'PermissionRequest' AND session_id IS NOT NULL ORDER BY ts, id").all(from, to) as { session_id: string; ts: number }[];
+    if (!requests.length) return [];
+    const turnEnd = this.db.stmt("SELECT ts FROM hook_events WHERE session_id = ? AND ts > ? AND ts < ? AND event IN ('UserPromptSubmit', 'Stop', 'SessionEnd') ORDER BY ts LIMIT 1");
+    const turn = this.db.stmt(`SELECT ${cols} FROM hook_events WHERE session_id = ? AND ts >= ? AND ts <= ?
+        AND event IN ('PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')`);
+    const rows = new Map<number, Record<string, unknown>>();
+    const read = new Map<string, number>(); // session → read up to
+    for (const r of requests) {
+      if ((read.get(r.session_id) ?? -1) >= r.ts) continue;
+      const end = Math.min(to - 1, r.ts + WAIT_CAP_MS, (turnEnd.get(r.session_id, r.ts, to) as { ts: number } | undefined)?.ts ?? Infinity);
+      read.set(r.session_id, end);
+      for (const x of turn.all(r.session_id, r.ts, end) as Record<string, unknown>[]) rows.set(Number(x.id), x);
+    }
+    const sample = this.db.stmt(`SELECT ${cols} FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
+        AND event IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure') ORDER BY ts DESC, id DESC LIMIT ${RUN_SAMPLE}`).all(from, to) as Record<string, unknown>[];
+    for (const x of sample) rows.set(Number(x.id), x);
     const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
-    return rows.map((r) => ({
+    return [...rows.values()].sort((a, b) => Number(a.ts) - Number(b.ts) || Number(a.id) - Number(b.id)).map((r) => ({
       ts: Number(r.ts), sessionId: String(r.session_id), event: String(r.event), tool: str(r.tool), toolUseId: str(r.tuid),
       command: str(r.command), url: str(r.url), path: str(r.path), cwd: str(r.cwd),
     }));
   }
 
-  /** Wait-relevant events in [from, to), with the Notification message pulled from the payload. */
+  /**
+   * Wait-relevant events in [from, to), with the Notification message pulled from the payload: every wait signal, and
+   * of the events that can end a wait only the one right after a signal — `deriveWaits` ignores the others, and they
+   * are nearly all of the log.
+   */
   waitEvents(from: number, to: number): WaitEvent[] {
     if (!this.db) return [];
     this.flush();
-    const rows = this.db.stmt(`SELECT ts, session_id, event, tool, notification_type,
+    type Row = { id: number; ts: number; session_id: string; event: string; tool: string | null; notification_type: string | null; message: string | null };
+    const signals = this.db.stmt(`SELECT id, ts, session_id, event, tool, notification_type,
         CASE WHEN event = 'Notification' THEN json_extract(payload_json, '$.message') END AS message
-      FROM hook_events
-      WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
-        AND event IN ('Notification', 'PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
-      ORDER BY ts, id`).all(from, to) as { ts: number; session_id: string; event: string; tool: string | null; notification_type: string | null; message: string | null }[];
-    return rows.map((r) => ({ ts: r.ts, sessionId: r.session_id, event: r.event, tool: r.tool, notificationType: r.notification_type, message: r.message }));
+      FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL AND event IN ('Notification', 'PermissionRequest')`).all(from, to) as Row[];
+    const next = this.db.stmt(`SELECT id, ts, session_id, event, tool, notification_type, NULL AS message FROM hook_events
+      WHERE session_id = ? AND ts >= ? AND ts < ? AND (ts > ? OR id > ?)
+        AND event IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
+      ORDER BY ts, id LIMIT 1`);
+    const rows = new Map(signals.map((r) => [r.id, r]));
+    for (const r of signals) {
+      const e = next.get(r.session_id, r.ts, to, r.ts, r.id) as Row | undefined;
+      if (e) rows.set(e.id, e);
+    }
+    return [...rows.values()].sort((a, b) => a.ts - b.ts || a.id - b.id)
+      .map((r) => ({ ts: r.ts, sessionId: r.session_id, event: r.event, tool: r.tool, notificationType: r.notification_type, message: r.message }));
   }
 }

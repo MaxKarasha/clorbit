@@ -48,7 +48,8 @@ export function insights(store: Store, range: Range, hookLog?: HookLog | null, l
   const env: RecommendEnv = { ...defaultEnv({ unusedDays: opts.unusedDays ?? DEFAULT_SETTINGS.recommendations.unusedDays }), ...opts.env };
   if (opts.page === 'session') return opts.session ? sessionInsights(store, opts.session, lang, env) : [];
   const base = baseInsights(store, range, lang, env, !!opts.env);
-  const extra = hookLog ? waitInsights(store, hookLog, range, lang, env) : [];
+  // Reading the hook events takes a while: only for the tabs that show these cards.
+  const extra = hookLog && (!opts.page || WAIT_PAGES.has(opts.page)) ? waitInsights(store, hookLog, range, lang, env) : [];
   // The limits panel's cards follow the current window, not the range; the Overview leaves them out (the panel is there).
   const forecast = opts.limits && (!opts.page || opts.page === 'limits') ? opts.limits() : null;
   const lim = forecast ? limitRecommendations(store, forecast, lang, (from) => {
@@ -95,7 +96,11 @@ function rangeMs(range: Range): { from: number; to: number } {
   return { from: at(range.from, 0), to: at(range.to, 1) };
 }
 
-const waitMemo = new Map<string, { key: string; v: Insight[] }>();
+/** Tabs with cards from hook events (plus the Overview's picks and the whole list). */
+const WAIT_PAGES = new Set<InsightPage>(['sessions', 'tools', 'overview']);
+/** While agents work, hook events arrive every second; cards about days of history may lag behind by this much. */
+export const WAIT_STALE_MS = 5 * 60_000;
+const waitMemo = new Map<string, { key: string; log: HookLog; at: number; v: Insight[] }>();
 
 /**
  * From stored hook events (empty without hook data): "agents waited for you" (sessions / overview) and the permission
@@ -105,10 +110,10 @@ export function waitInsights(store: Store, hookLog: HookLog, range: Range, lang:
   const { from, to } = rangeMs(range);
   if (!hookLog.hasEvents(from, to)) return [];
   const e = env ?? defaultEnv({ unusedDays: DEFAULT_SETTINGS.recommendations.unusedDays });
-  const memoKey = `${hookLog.version}:${store.version}:${e.settingsFile}:${localDate(e.now)}`;
-  const cacheKey = `${lang}:${range.from}:${range.to}`;
+  const memoKey = `${hookLog.version}:${store.version}`;
+  const cacheKey = `${lang}:${range.from}:${range.to}:${e.settingsFile}:${localDate(e.now)}`;
   const hit = waitMemo.get(cacheKey);
-  if (hit && hit.key === memoKey) return hit.v;
+  if (hit && hit.log === hookLog && (hit.key === memoKey || Date.now() - hit.at < WAIT_STALE_MS)) return hit.v;
   const T = insightText(lang);
   // Read one cap past both edges so waits starting near the edges are closed correctly; keep those starting in range.
   const waits = deriveWaits(hookLog.waitEvents(from - WAIT_CAP_MS, to + WAIT_CAP_MS)).filter((w) => w.start >= from && w.start < to && w.end > w.start);
@@ -162,7 +167,7 @@ export function waitInsights(store: Store, hookLog: HookLog, range: Range, lang:
       ...(allow ? { seeAlso: 'tools' as const } : {}),
     });
   }
-  waitMemo.set(cacheKey, { key: memoKey, v });
+  waitMemo.set(cacheKey, { key: memoKey, log: hookLog, at: Date.now(), v });
   if (waitMemo.size > 50) waitMemo.delete(waitMemo.keys().next().value!);
   return v;
 }

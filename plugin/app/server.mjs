@@ -1152,13 +1152,14 @@ function approvals(events, cap = WAIT_CAP_MS) {
   }
   return { approved, runs };
 }
-var HOOK_RETENTION_MS, MAX_PAYLOAD_BYTES, WAIT_CAP_MS, str, WAIT_END, PERM_END, sameCall, HookLog;
+var HOOK_RETENTION_MS, MAX_PAYLOAD_BYTES, WAIT_CAP_MS, RUN_SAMPLE, str, WAIT_END, PERM_END, sameCall, HookLog;
 var init_hook_log = __esm({
   "server/hook-log.ts"() {
     "use strict";
     HOOK_RETENTION_MS = 90 * 24 * 36e5;
     MAX_PAYLOAD_BYTES = 4096;
     WAIT_CAP_MS = 6 * 36e5;
+    RUN_SAMPLE = 2e4;
     str = (v, n) => {
       const s = String(v);
       return s.length > n ? s.slice(0, n) + "\u2026" : s;
@@ -1231,22 +1232,38 @@ var init_hook_log = __esm({
         this.flush();
         return !!this.db.stmt("SELECT 1 AS x FROM hook_events WHERE ts >= ? AND ts < ? LIMIT 1").get(from, to);
       }
-      /** Events for approved permission prompts in [from, to) (see `approvals`). */
+      /**
+       * Events for approved permission prompts in [from, to) (see `approvals`): what happened in the session from each
+       * prompt to the end of that turn, plus the newest RUN_SAMPLE tool calls, which are enough to tell how long a call
+       * takes without a prompt (their median is subtracted from the wait).
+       */
       permissionEvents(from, to) {
         if (!this.db) return [];
         this.flush();
-        const rows = this.db.stmt(`SELECT ts, session_id, event, tool,
+        const cols = `id, ts, session_id, event, tool,
         json_extract(payload_json, '$.tool_use_id') AS tuid,
         json_extract(payload_json, '$.tool_input.command') AS command,
         json_extract(payload_json, '$.tool_input.url') AS url,
         COALESCE(json_extract(payload_json, '$.tool_input.file_path'), json_extract(payload_json, '$.tool_input.path')) AS path,
-        json_extract(payload_json, '$.cwd') AS cwd
-      FROM hook_events
-      WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
-        AND event IN ('PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
-      ORDER BY ts, id`).all(from, to);
+        json_extract(payload_json, '$.cwd') AS cwd`;
+        const requests = this.db.stmt("SELECT session_id, ts FROM hook_events WHERE ts >= ? AND ts < ? AND event = 'PermissionRequest' AND session_id IS NOT NULL ORDER BY ts, id").all(from, to);
+        if (!requests.length) return [];
+        const turnEnd = this.db.stmt("SELECT ts FROM hook_events WHERE session_id = ? AND ts > ? AND ts < ? AND event IN ('UserPromptSubmit', 'Stop', 'SessionEnd') ORDER BY ts LIMIT 1");
+        const turn = this.db.stmt(`SELECT ${cols} FROM hook_events WHERE session_id = ? AND ts >= ? AND ts <= ?
+        AND event IN ('PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')`);
+        const rows = /* @__PURE__ */ new Map();
+        const read = /* @__PURE__ */ new Map();
+        for (const r of requests) {
+          if ((read.get(r.session_id) ?? -1) >= r.ts) continue;
+          const end = Math.min(to - 1, r.ts + WAIT_CAP_MS, turnEnd.get(r.session_id, r.ts, to)?.ts ?? Infinity);
+          read.set(r.session_id, end);
+          for (const x of turn.all(r.session_id, r.ts, end)) rows.set(Number(x.id), x);
+        }
+        const sample = this.db.stmt(`SELECT ${cols} FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
+        AND event IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure') ORDER BY ts DESC, id DESC LIMIT ${RUN_SAMPLE}`).all(from, to);
+        for (const x of sample) rows.set(Number(x.id), x);
         const str3 = (v) => typeof v === "string" && v ? v : null;
-        return rows.map((r) => ({
+        return [...rows.values()].sort((a, b) => Number(a.ts) - Number(b.ts) || Number(a.id) - Number(b.id)).map((r) => ({
           ts: Number(r.ts),
           sessionId: String(r.session_id),
           event: String(r.event),
@@ -1258,17 +1275,27 @@ var init_hook_log = __esm({
           cwd: str3(r.cwd)
         }));
       }
-      /** Wait-relevant events in [from, to), with the Notification message pulled from the payload. */
+      /**
+       * Wait-relevant events in [from, to), with the Notification message pulled from the payload: every wait signal, and
+       * of the events that can end a wait only the one right after a signal — `deriveWaits` ignores the others, and they
+       * are nearly all of the log.
+       */
       waitEvents(from, to) {
         if (!this.db) return [];
         this.flush();
-        const rows = this.db.stmt(`SELECT ts, session_id, event, tool, notification_type,
+        const signals = this.db.stmt(`SELECT id, ts, session_id, event, tool, notification_type,
         CASE WHEN event = 'Notification' THEN json_extract(payload_json, '$.message') END AS message
-      FROM hook_events
-      WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL
-        AND event IN ('Notification', 'PermissionRequest', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
-      ORDER BY ts, id`).all(from, to);
-        return rows.map((r) => ({ ts: r.ts, sessionId: r.session_id, event: r.event, tool: r.tool, notificationType: r.notification_type, message: r.message }));
+      FROM hook_events WHERE ts >= ? AND ts < ? AND session_id IS NOT NULL AND event IN ('Notification', 'PermissionRequest')`).all(from, to);
+        const next = this.db.stmt(`SELECT id, ts, session_id, event, tool, notification_type, NULL AS message FROM hook_events
+      WHERE session_id = ? AND ts >= ? AND ts < ? AND (ts > ? OR id > ?)
+        AND event IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'SessionEnd')
+      ORDER BY ts, id LIMIT 1`);
+        const rows = new Map(signals.map((r) => [r.id, r]));
+        for (const r of signals) {
+          const e = next.get(r.session_id, r.ts, to, r.ts, r.id);
+          if (e) rows.set(e.id, e);
+        }
+        return [...rows.values()].sort((a, b) => a.ts - b.ts || a.id - b.id).map((r) => ({ ts: r.ts, sessionId: r.session_id, event: r.event, tool: r.tool, notificationType: r.notification_type, message: r.message }));
       }
     };
   }
@@ -9868,7 +9895,7 @@ function insights(store2, range, hookLog2, lang = "en", opts = {}) {
   const env2 = { ...defaultEnv({ unusedDays: opts.unusedDays ?? DEFAULT_SETTINGS.recommendations.unusedDays }), ...opts.env };
   if (opts.page === "session") return opts.session ? sessionInsights(store2, opts.session, lang, env2) : [];
   const base = baseInsights(store2, range, lang, env2, !!opts.env);
-  const extra = hookLog2 ? waitInsights(store2, hookLog2, range, lang, env2) : [];
+  const extra = hookLog2 && (!opts.page || WAIT_PAGES.has(opts.page)) ? waitInsights(store2, hookLog2, range, lang, env2) : [];
   const forecast = opts.limits && (!opts.page || opts.page === "limits") ? opts.limits() : null;
   const lim = forecast ? limitRecommendations(store2, forecast, lang, (from) => {
     const r = { from: localDate(from), to: localDate(env2.now) };
@@ -9908,10 +9935,10 @@ function waitInsights(store2, hookLog2, range, lang = "en", env2) {
   const { from, to } = rangeMs(range);
   if (!hookLog2.hasEvents(from, to)) return [];
   const e = env2 ?? defaultEnv({ unusedDays: DEFAULT_SETTINGS.recommendations.unusedDays });
-  const memoKey = `${hookLog2.version}:${store2.version}:${e.settingsFile}:${localDate(e.now)}`;
-  const cacheKey = `${lang}:${range.from}:${range.to}`;
+  const memoKey = `${hookLog2.version}:${store2.version}`;
+  const cacheKey = `${lang}:${range.from}:${range.to}:${e.settingsFile}:${localDate(e.now)}`;
   const hit = waitMemo.get(cacheKey);
-  if (hit && hit.key === memoKey) return hit.v;
+  if (hit && hit.log === hookLog2 && (hit.key === memoKey || Date.now() - hit.at < WAIT_STALE_MS)) return hit.v;
   const T = insightText(lang);
   const waits = deriveWaits(hookLog2.waitEvents(from - WAIT_CAP_MS, to + WAIT_CAP_MS)).filter((w) => w.start >= from && w.start < to && w.end > w.start);
   const v = [];
@@ -9965,7 +9992,7 @@ function waitInsights(store2, hookLog2, range, lang = "en", env2) {
       ...allow ? { seeAlso: "tools" } : {}
     });
   }
-  waitMemo.set(cacheKey, { key: memoKey, v });
+  waitMemo.set(cacheKey, { key: memoKey, log: hookLog2, at: Date.now(), v });
   if (waitMemo.size > 50) waitMemo.delete(waitMemo.keys().next().value);
   return v;
 }
@@ -10047,7 +10074,7 @@ function compute(store2, range, lang, env2) {
   out.sort(bySaving);
   return out;
 }
-var sevRank, bySaving, waitMemo;
+var sevRank, bySaving, WAIT_PAGES, WAIT_STALE_MS, waitMemo;
 var init_insights2 = __esm({
   "server/insights.ts"() {
     "use strict";
@@ -10069,6 +10096,8 @@ var init_insights2 = __esm({
     init_titles();
     sevRank = { high: 0, warn: 1, info: 2 };
     bySaving = (a, b) => (b.estSavingTokens ?? 0) - (a.estSavingTokens ?? 0) || sevRank[a.severity] - sevRank[b.severity];
+    WAIT_PAGES = /* @__PURE__ */ new Set(["sessions", "tools", "overview"]);
+    WAIT_STALE_MS = 5 * 6e4;
     waitMemo = /* @__PURE__ */ new Map();
   }
 });
